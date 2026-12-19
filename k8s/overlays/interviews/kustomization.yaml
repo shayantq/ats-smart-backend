@@ -1,0 +1,7 @@
+# این overlay نیازمند Secretها، دامنه‌ها و تنظیمات محیط مقصد است.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+components:
+  - ../../interviews

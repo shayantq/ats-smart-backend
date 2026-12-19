@@ -1,0 +1,13 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend-api
+spec:
+  template:
+    spec:
+      containers:
+        - name: backend-api
+          envFrom:
+            - configMapRef: {name: ats-config}
+            - secretRef: {name: ats-backend-secrets}
+            - secretRef: {name: interview-backend-secrets}

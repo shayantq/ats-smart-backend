@@ -29,7 +29,7 @@ class InterviewCreateRequest(BaseModel):
     application_id: uuid.UUID
     interviewer_id: uuid.UUID
     scheduled_at: datetime
-    meeting_link: str = Field(min_length=1, max_length=500)
+    meeting_link: Optional[str] = Field(default=None, min_length=1, max_length=500)
 
     @field_validator("meeting_link", mode="before")
     @classmethod
@@ -119,6 +119,9 @@ class InterviewResponse(BaseModel):
     job_title: str = ""
     scheduled_at: Optional[datetime] = None
     meeting_link: Optional[str] = None
+    room_id: Optional[str] = None
+    room_link: Optional[str] = None
+    media_status: Optional[str] = None
     status: str = "Pending"
     evaluation_scores: Optional[dict[str, int]] = None
     overall_score: Optional[float] = None

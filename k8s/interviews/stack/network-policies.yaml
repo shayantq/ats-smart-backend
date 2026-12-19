@@ -1,0 +1,90 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: interview-control-egress
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [backend-api, interview-media-worker, interview-egress, interview-sfu]
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: interview-sfu}}
+      ports: [{protocol: TCP, port: 7880}, {protocol: TCP, port: 7881}, {protocol: UDP, port: 7882}]
+    - to:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: redis}}
+      ports: [{protocol: TCP, port: 6379}]
+    - to:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: postgres}}
+      ports: [{protocol: TCP, port: 5432}]
+    - ports: [{protocol: TCP, port: 443}]
+    - to:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: backend-api}}
+      ports: [{protocol: TCP, port: 8000}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: interview-sfu-ingress
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: interview-sfu}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: ingress-nginx}
+      ports: [{protocol: TCP, port: 7880}]
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [backend-api, interview-egress, interview-media-worker]
+      ports: [{protocol: TCP, port: 7880}]
+    - ports: [{protocol: TCP, port: 7881}, {protocol: UDP, port: 7882}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: interview-redis-ingress
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: redis}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [interview-sfu, interview-egress, interview-media-worker]
+      ports: [{protocol: TCP, port: 6379}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: interview-postgres-ingress
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: postgres}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: interview-media-worker}}
+      ports: [{protocol: TCP, port: 5432}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: interview-webhook-ingress
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: backend-api}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: interview-sfu}}
+      ports: [{protocol: TCP, port: 8000}]

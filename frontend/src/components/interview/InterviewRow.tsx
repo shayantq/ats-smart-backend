@@ -26,6 +26,7 @@ export default function InterviewRow({ interview }: InterviewRowProps) {
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
+          {!isCompleted && interview.room_link && <a className="rounded-md border border-slate-400 px-3 py-1.5 text-xs" href={interview.room_link}>ورود به مصاحبه</a>}
           {isCompleted ? (
             <span className="rounded-full bg-emerald-100 dark:bg-emerald-950 px-3 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300">
               تکمیل شده{interview.overall_score !== null ? ` (${interview.overall_score}/۱۰)` : ""}

@@ -18,6 +18,9 @@ Google Meet/Zoom که خودش خارج از این سیستم ساخته)، ن�
 """
 
 import uuid
+
+from app.interview_media.provider import video_configured
+from app.interview_media.rooms import close_room, initialize_room, room_link
 from datetime import date as date_type
 from datetime import datetime, timedelta, timezone
 
@@ -118,6 +121,9 @@ async def _build_interview_response(db: AsyncSession, interview: Interview) -> I
         job_title=job_title,
         scheduled_at=interview.scheduled_at,
         meeting_link=interview.meeting_link,
+        room_id=interview.room_id,
+        room_link=room_link(interview.id) if video_configured() else None,
+        media_status=interview.media_status,
         status=interview.status,
         evaluation_scores=interview.evaluation_scores,
         overall_score=interview.overall_score,
@@ -153,6 +159,8 @@ async def create_interview(
 
     interviewer = await _get_valid_interviewer(db, payload.interviewer_id)
 
+    if not video_configured() and not payload.meeting_link:
+        raise HTTPException(status_code=422, detail="لینک جلسه الزامی است.")
     interview = Interview(
         application_id=payload.application_id,
         interviewer_id=payload.interviewer_id,
@@ -161,6 +169,8 @@ async def create_interview(
     )
     db.add(interview)
     await db.flush()  # برای این‌که interview.id پیش از commit نهایی در دسترس باشد
+    if video_configured():
+        initialize_room(interview)
 
     candidate_email, candidate_name = await _get_candidate_contact(db, application)
 
@@ -171,7 +181,7 @@ async def create_interview(
         candidate_name=candidate_name,
         interviewer_email=interviewer.email,
         interviewer_name=interviewer.email,
-        meeting_link=payload.meeting_link,
+        meeting_link=interview.meeting_link,
     )
     interview.reminder_job_ids = reminder_job_ids or None
 
@@ -298,6 +308,10 @@ async def update_interview(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="مصاحبه موردنظر یافت نشد.")
 
     update_data = payload.model_dump(exclude_unset=True)
+    if interview.room_opened_at and update_data:
+        raise HTTPException(status_code=409, detail="جلسه آغازشده قابل تغییر نیست.")
+    if interview.room_id and "meeting_link" in update_data:
+        raise HTTPException(status_code=409, detail="لینک اتاق داخلی قابل تغییر نیست.")
 
     interviewer: User | None = None
     if "interviewer_id" in update_data:
@@ -377,6 +391,8 @@ async def submit_interview_evaluation(
     interview.overall_score = round(overall_score, 2)
     interview.feedback_text = payload.feedback_text
     interview.status = "Completed"
+    if interview.room_opened_at:
+        close_room(interview)
     interview.evaluated_at = datetime.now(timezone.utc)
 
     db.add(interview)
@@ -403,6 +419,8 @@ async def delete_interview(
     if interview is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="مصاحبه موردنظر یافت نشد.")
 
+    if interview.room_opened_at:
+        raise HTTPException(status_code=409, detail="جلسه دارای سابقه رسانه قابل حذف مستقیم نیست.")
     cancel_interview_reminder(interview.reminder_job_ids)
 
     await db.delete(interview)

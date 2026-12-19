@@ -40,6 +40,18 @@ if [[ ! -f "${ENV_FILE:-.env}" ]]; then
     fail "فایل ${ENV_FILE:-.env} در ${PROJECT_DIR} وجود ندارد (بنگرید .env.example و README بخش استقرار)."
 fi
 
+# زیرساخت و Secretهای رسانه پیش از بارگذاری Compose جدید آماده می‌شوند.
+if [[ -f /opt/ats-interview-k8s/enable-media && ! -f secrets/interview-video.env ]]; then
+    media_domain=$(sed -n 's|^PUBLIC_BASE_URL=https://\([^/]*\)/\{0,1\}$|\1|p' "${ENV_FILE:-.env}")
+    [[ "$media_domain" =~ ^[a-zA-Z0-9.-]+$ ]] || fail 'دامنه مصاحبه معتبر نیست.'
+    media_cert=$(find /var/lib/docker/volumes/logitrack_caddy_data/_data/caddy/certificates \
+        -type f -name "$media_domain.crt" -print -quit)
+    [[ -s "$media_cert" && -s "${media_cert%.crt}.key" ]] || fail 'گواهی TURN آماده نیست.'
+    INTERVIEW_PUBLIC_DOMAIN="$media_domain" INTERVIEW_TURN_CERT="$media_cert" \
+        INTERVIEW_TURN_KEY="${media_cert%.crt}.key" bash deploy/interviews/configure-server.sh
+    install -m 0600 /opt/ats-interview-k8s/config/interview-video.env secrets/interview-video.env
+fi
+
 # تغییر اتمیک تنظیمات توسط مدیر سرور نباید دسترسی کاربر انتشار را از بین ببرد.
 [[ -r "${ENV_FILE:-.env}" ]] || fail "فایل تنظیمات برای کاربر انتشار خواندنی نیست؛ مالکیت فایل را اصلاح کنید و مجوز محرمانهٔ 600 را حفظ کنید."
 
@@ -225,6 +237,9 @@ rolling_update frontend
 
 log "۴/۵ جایگزینی Worker و Scheduler صف"
 compose up -d --no-deps --no-build worker scheduler
+if compose config --services | grep -qx interview_media_worker; then
+    compose up -d --no-deps --no-build interview_media_worker interview-sfu-proxy
+fi
 # حریم خصوصی: داده‌ای که کانتینرهای نسخه‌ی قبلی در همین چند دقیقه‌ی Rolling Update رمزنشده نوشته باشند،
 # حالا که هیچ نسخه‌ی قدیمی‌ای نمانده رمز می‌شود (وقتی چیزی نیست فقط یک کوئری است) — app/core/crypto.py
 compose run --rm --no-deps migrate python -m app.core.crypto encrypt-legacy \

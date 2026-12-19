@@ -30,4 +30,9 @@ if grep -qE '^EDGE_NETWORK=.+' "${ENV_FILE}" 2>/dev/null; then
     compose_files+=(-f deploy/docker-compose.edge.yml)
 fi
 
+if [[ -f secrets/interview-video.env && -f secrets/interview-ca.pem ]]; then
+    env_args+=(--env-file secrets/interview-video.env)
+    compose_files+=(-f deploy/docker-compose.interviews.yml)
+fi
+
 exec docker compose "${env_args[@]}" "${compose_files[@]}" "$@"

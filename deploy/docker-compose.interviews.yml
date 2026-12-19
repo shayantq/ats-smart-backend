@@ -1,0 +1,48 @@
+# اتصال استقرار Compose فعلی به Kubernetes رسانه، فقط با Secretهای آماده سرور.
+services:
+  backend_api:
+    env_file:
+      - path: secrets/interview-video.env
+        required: true
+    volumes:
+      - ./secrets/interview-ca.pem:/run/interview/ca.pem:ro
+    environment:
+      INTERVIEW_RECORDING_S3_CA_BUNDLE: /run/interview/ca.pem
+  interview_media_worker:
+    image: ${BACKEND_IMAGE:-ats-smart-backend:local}
+    init: true
+    restart: unless-stopped
+    command: [python, -m, app.interview_media.worker]
+    env_file:
+      - path: .env
+        required: false
+      - path: secrets/interview-video.env
+        required: true
+    volumes:
+      - ./secrets/interview-ca.pem:/run/interview/ca.pem:ro
+    environment:
+      ENVIRONMENT: production
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-ats}:${POSTGRES_PASSWORD:?}@postgres_db:5432/${POSTGRES_DB:-smart_ats_db}
+      REDIS_URL: redis://redis_cache:6379/0
+      FRONTEND_ORIGIN: ${PUBLIC_BASE_URL:-http://localhost:8080}
+      INTERVIEW_RECORDING_S3_CA_BUNDLE: /run/interview/ca.pem
+      SERVICE_NAME: interview-media-worker
+    networks:
+      - ats_network
+      - ats_data
+      - ats_cache
+    healthcheck:
+      disable: true
+    mem_limit: 256m
+    cpus: 0.25
+  interview-sfu-proxy:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    environment:
+      INTERVIEW_HOST_IP: ${INTERVIEW_HOST_IP:?}
+    volumes:
+      - ./deploy/interviews/sfu-proxy.conf.template:/etc/nginx/templates/default.conf.template:ro
+    networks:
+      - ats_network
+    mem_limit: 32m
+    cpus: 0.1

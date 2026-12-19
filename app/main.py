@@ -29,6 +29,7 @@ from app.routers import (
     health,
     internal,
     interviews,
+    interview_rooms,
     jobs,
     notifications,
     ops,
@@ -87,6 +88,7 @@ app.include_router(dossier_review.router, prefix=f"{settings.API_V1_PREFIX}/doss
 app.include_router(resumes.router, prefix=f"{settings.API_V1_PREFIX}/resumes")
 app.include_router(candidates.router, prefix=f"{settings.API_V1_PREFIX}/candidates")
 app.include_router(interviews.router, prefix=f"{settings.API_V1_PREFIX}/interviews")
+app.include_router(interview_rooms.router, prefix=f"{settings.API_V1_PREFIX}/interview-rooms")
 app.include_router(analytics.router, prefix=f"{settings.API_V1_PREFIX}/analytics")
 app.include_router(notifications.router, prefix=f"{settings.API_V1_PREFIX}/notifications")
 app.include_router(ops.router, prefix=f"{settings.API_V1_PREFIX}/ops")

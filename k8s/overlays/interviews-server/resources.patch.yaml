@@ -1,0 +1,36 @@
+# برای یک اتاق؛ ظرفیت نهایی باید روی سرور اندازه‌گیری شود.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: interview-sfu}
+spec:
+  template:
+    spec:
+      containers:
+        - name: livekit
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: interview-egress}
+spec:
+  template:
+    spec:
+      containers:
+        - name: egress
+          resources:
+            requests: {cpu: 250m, memory: 256Mi}
+            limits: {cpu: '1', memory: 1Gi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: interview-turn}
+spec:
+  template:
+    spec:
+      containers:
+        - name: coturn
+          resources:
+            requests: {cpu: 25m, memory: 32Mi}
+            limits: {cpu: 250m, memory: 96Mi}

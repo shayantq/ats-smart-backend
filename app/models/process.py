@@ -71,6 +71,20 @@ class Interview(TenantMixin, Base):
     # naive/aware ممکن شود (بنگرید app/core/interview_scheduler.py)
     scheduled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=True)
     meeting_link: Mapped[str] = mapped_column(String(500), nullable=True)
+    # مجوز ضبط مستقل از رضایت عمومی ثبت‌نام و وضعیت فرم ارزیابی است.
+    room_id: Mapped[str | None] = mapped_column(String(160), unique=True, nullable=True)
+    recording_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    consent_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    consent_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    consent_version: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    consent_withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    room_opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    room_ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    media_status: Mapped[str] = mapped_column(String(24), nullable=False, server_default="waiting", index=True)
+    # وضعیت ترک‌ها و عملیات در حال اجرا با قفل ردیف مصاحبه به‌روز می‌شود.
+    media_state: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    recording_ready_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    recording_published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # شناسه‌ی کارهای زمان‌بندی‌شده‌ی یادآور (rq-scheduler) برای این جلسه — تا در
     # صورت تغییر زمان یا لغو مصاحبه، بتوان یادآورهای قبلی را cancel کرد
     reminder_job_ids: Mapped[Optional[list[str]]] = mapped_column(ARRAY(String(100)), nullable=True)
@@ -85,7 +99,7 @@ class Interview(TenantMixin, Base):
     evaluated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
     application: Mapped["Application"] = relationship(back_populates="interviews")
-    interviewer: Mapped["User"] = relationship()
+    interviewer: Mapped["User"] = relationship(foreign_keys=[interviewer_id])
 
 
 class Resume(TenantMixin, Base):

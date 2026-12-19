@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import ActiveSessionsPanel from "./components/security/ActiveSessionsPanel";
 import { ToastProvider } from "./context/ToastContext";
@@ -13,6 +13,9 @@ import { clearToken, getToken } from "./services/tokenStorage";
 import { useAppDispatch, useAppSelector } from "./store/hooks";
 import { clearUser, setUser } from "./store/slices/authSlice";
 import ThemeControl from "./components/ThemeControl";
+
+const InterviewRoomPage = lazy(() => import("./pages/InterviewRoomPage"));
+const interviewRoomMatch = window.location.pathname.match(/^\/interview-room\/([a-f0-9-]{36})\/?$/i);
 
 const ROLE_LABELS: Record<string, string> = {
   Admin: "مدیر سیستم",
@@ -130,7 +133,7 @@ function App() {
             </div>
           </header>
           <main id="main-content" tabIndex={-1}>
-          {showSessions ? <ActiveSessionsPanel /> : user.role === "Candidate" ? <CandidatePortal /> : <HRDashboard />}
+          {interviewRoomMatch ? <Suspense fallback={<p role="status">در حال بارگذاری اتاق...</p>}><InterviewRoomPage interviewId={interviewRoomMatch[1]} /></Suspense> : showSessions ? <ActiveSessionsPanel /> : user.role === "Candidate" ? <CandidatePortal /> : <HRDashboard />}
           </main>
         </>
       )}

@@ -1,0 +1,35 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: interview-sfu}
+$patch: delete
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: interview-egress}
+spec:
+  template:
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      containers:
+        - name: egress
+          env:
+            - name: SSL_CERT_FILE
+              value: /etc/media/storage-ca.pem
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: interview-storage}
+spec:
+  template:
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      containers:
+        - name: storage
+          args: [server, /data, --address, '$(INTERVIEW_HOST_IP):9000', --console-address, '127.0.0.1:9001', --certs-dir, /etc/object-tls]
+          readinessProbe:
+            exec:
+              command: [sh, -c, 'test -n "$INTERVIEW_HOST_IP" && test -s /etc/object-tls/public.crt']
+            tcpSocket:
+              $patch: delete

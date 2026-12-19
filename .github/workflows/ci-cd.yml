@@ -351,8 +351,11 @@ jobs:
       # اکوسیستم چندعاملی (deploy/agents-check.sh) — خود برنامه به‌صورت ایمیج از Docker Hub کشیده می‌شود، نه کپی سورس
       - name: Upload deployment files
         run: |
-          tar czf - docker-compose.yml deploy monitoring backup loadtest/agent_benchmark.py \
+          tar czf - docker-compose.yml deploy k8s/interviews k8s/overlays/interviews-server monitoring backup loadtest/agent_benchmark.py \
             | ssh production "mkdir -p '${DEPLOY_PATH}' && tar xzf - -C '${DEPLOY_PATH}'"
+
+      - name: Prepare interview media images
+        run: bash deploy/interviews/transfer-images.sh
 
       # نام ایمیج‌ها همین‌جا از SHA کامیت ساخته می‌شود، نه از خروجی Job قبلی: نام کاربری Docker Hub یک
       # Secret است و GitHub هر خروجی Job را که مقدار یک Secret در آن باشد، عمداً خالی می‌کند

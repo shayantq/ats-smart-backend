@@ -4,9 +4,11 @@ import { renderWithProviders as render } from "../test/renderWithProviders";
 import CandidatePortal from "./CandidatePortal";
 import * as api from "../services/candidatesApi";
 import { fetchActiveJobs } from "../services/jobsApi";
+import { apiRequest } from "../services/apiClient";
 
 jest.mock("../services/candidatesApi");
 jest.mock("../services/jobsApi");
+jest.mock("../services/apiClient", () => ({ apiRequest: jest.fn() }));
 const profile = { candidate_id: "c", email: "candidate@example.test", first_name: "مریم", last_name: "احمدی", phone: null, skills: ["Python"] };
 beforeEach(() => {
   jest.clearAllMocks();
@@ -14,6 +16,7 @@ beforeEach(() => {
   jest.mocked(api.fetchMyApplications).mockResolvedValue([]);
   jest.mocked(api.fetchMyOffers).mockResolvedValue([]);
   jest.mocked(fetchActiveJobs).mockResolvedValue([]);
+  jest.mocked(apiRequest).mockResolvedValue([]);
   jest.mocked(api.updateMyProfile).mockResolvedValue(profile);
 });
 
@@ -40,8 +43,8 @@ test("تب‌ها با جهت RTL و Home و End کار می‌کنند و حا�
   expect(tabs[1]).toHaveFocus();
   expect(await screen.findByText("هنوز برای هیچ آگهی‌ای درخواست نداده‌ای.")).toBeInTheDocument();
   await userEvent.keyboard("{End}");
-  expect(tabs[2]).toHaveAttribute("aria-selected", "true");
-  expect(await screen.findByText("فعلاً هیچ پیشنهاد شغلی فعالی نداری.")).toBeInTheDocument();
+  expect(tabs[3]).toHaveAttribute("aria-selected", "true");
+  expect(await screen.findByText("هنوز دعوت به مصاحبه‌ای ثبت نشده است.")).toBeInTheDocument();
   await userEvent.keyboard("{Home}");
   expect(tabs[0]).toHaveFocus();
 });

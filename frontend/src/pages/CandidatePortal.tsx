@@ -2,13 +2,15 @@ import { useRef, useState, type KeyboardEvent } from "react";
 import ProfileTab from "../components/candidate/ProfileTab";
 import TrackerTab from "../components/candidate/TrackerTab";
 import OffersTab from "../components/candidate/OffersTab";
+import InterviewsTab from "../components/candidate/InterviewsTab";
 
-type CandidateTab = "profile" | "tracker" | "offers";
+type CandidateTab = "profile" | "tracker" | "offers" | "interviews";
 
 const TABS: { value: CandidateTab; label: string }[] = [
   { value: "profile", label: "پروفایل" },
   { value: "tracker", label: "پیگیری وضعیت" },
   { value: "offers", label: "صندوق پیشنهادها" },
+  { value: "interviews", label: "مصاحبه‌ها" },
 ];
 
 export default function CandidatePortal() {
@@ -63,6 +65,7 @@ export default function CandidatePortal() {
         {activeTab === "profile" && <ProfileTab />}
         {activeTab === "tracker" && <TrackerTab />}
         {activeTab === "offers" && <OffersTab />}
+        {activeTab === "interviews" && <InterviewsTab />}
         </section>
       </div>
     </div>

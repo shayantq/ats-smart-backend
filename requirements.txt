@@ -35,6 +35,7 @@ python-dotenv==1.0.1
 
 # ---- Storage (فقط لازم اگر STORAGE_BACKEND=s3 در .env تنظیم شود) ----
 boto3==1.35.36
+livekit-api==2.1.0
 
 # ---- Redis (کش + صف کارهای پس‌زمینه) ----
 redis==5.0.8

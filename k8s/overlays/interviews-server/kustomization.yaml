@@ -1,0 +1,10 @@
+# فقط زیرساخت رسانه ایجاد می‌شود؛ دیتابیس‌ها و سرویس‌های موجود خارج از این overlay هستند.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: ats-interviews
+resources:
+  - namespace.yaml
+  - ../../interviews/stack
+patches:
+  - path: resources.patch.yaml
+  - path: network.patch.yaml

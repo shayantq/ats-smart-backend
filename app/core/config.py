@@ -95,6 +95,22 @@ class Settings(BaseSettings):
     S3_REGION: str = "us-east-1"
     S3_PUBLIC_BASE_URL: str = ""  # اگر bucket دامنه‌ی عمومی یا CDN اختصاصی دارد
 
+    # اتاق‌های مصاحبه و فضای ذخیره‌سازی خصوصی ضبط، با تنظیمات مستقل رزومه.
+    INTERVIEW_VIDEO_ENABLED: bool = False
+    INTERVIEW_LIVEKIT_URL: str = ""
+    INTERVIEW_LIVEKIT_PUBLIC_URL: str = ""
+    INTERVIEW_LIVEKIT_API_KEY: str = ""
+    INTERVIEW_LIVEKIT_API_SECRET: str = ""
+    INTERVIEW_ROOM_TOKEN_TTL_SECONDS: int = Field(default=300, ge=30, le=600)
+    INTERVIEW_RECORDING_S3_BUCKET: str = ""
+    INTERVIEW_RECORDING_S3_ENDPOINT: str = ""
+    INTERVIEW_RECORDING_S3_REGION: str = "us-east-1"
+    INTERVIEW_RECORDING_S3_ACCESS_KEY: str = ""
+    INTERVIEW_RECORDING_S3_SECRET_KEY: str = ""
+    INTERVIEW_RECORDING_S3_CA_BUNDLE: str = ""
+    INTERVIEW_MEDIA_POLL_SECONDS: float = Field(default=3.0, ge=1.0, le=30.0)
+    INTERVIEW_MAX_ACTIVE_ROOMS: int = Field(default=1, ge=1, le=100)
+
     # ---- موتور استخراج متن رزومه (OCR Engine) ----
     # زبان‌های Tesseract برای OCR رزومه‌های اسکن‌شده/تصویری (فارسی+انگلیسی به‌صورت پیش‌فرض)
     OCR_LANGUAGES: str = "fas+eng"

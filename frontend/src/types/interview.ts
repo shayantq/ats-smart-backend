@@ -22,6 +22,9 @@ export interface Interview {
   job_title: string;
   scheduled_at: string | null;
   meeting_link: string | null;
+  room_link?: string | null;
+  room_id?: string | null;
+  media_status?: string;
   status: InterviewStatus;
   evaluation_scores: Record<string, number> | null;
   overall_score: number | null;
