@@ -14,8 +14,20 @@ spec:
         - podSelector: {matchLabels: {app.kubernetes.io/name: interview-sfu}}
       ports: [{protocol: TCP, port: 7880}, {protocol: TCP, port: 7881}, {protocol: UDP, port: 7882}]
     - to:
-        - podSelector: {matchLabels: {app.kubernetes.io/name: redis}}
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [redis, interview-redis]
       ports: [{protocol: TCP, port: 6379}]
+    - to:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: interview-storage}}
+      ports: [{protocol: TCP, port: 9000}]
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
     - to:
         - podSelector: {matchLabels: {app.kubernetes.io/name: postgres}}
       ports: [{protocol: TCP, port: 5432}]
@@ -52,7 +64,10 @@ metadata:
   name: interview-redis-ingress
 spec:
   podSelector:
-    matchLabels: {app.kubernetes.io/name: redis}
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [redis, interview-redis]
   policyTypes: [Ingress]
   ingress:
     - from:
@@ -62,6 +77,23 @@ spec:
                 operator: In
                 values: [interview-sfu, interview-egress, interview-media-worker]
       ports: [{protocol: TCP, port: 6379}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: interview-storage-ingress
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: interview-storage}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [interview-egress, interview-media-worker]
+      ports: [{protocol: TCP, port: 9000}]
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
