@@ -92,6 +92,7 @@ api_key: $api_key
 api_secret: $api_secret
 ws_url: ws://127.0.0.1:7880
 insecure: true
+health_port: 17982
 redis:
   address: interview-redis.ats-interviews.svc.cluster.local:6379
 cpu_cost:

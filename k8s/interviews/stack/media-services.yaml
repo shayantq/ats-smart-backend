@@ -63,6 +63,8 @@ spec:
           image: livekit/egress:v1.15.0
           env:
             - {name: EGRESS_CONFIG_FILE, value: /etc/media/egress.yaml}
+          readinessProbe:
+            tcpSocket: {port: 17982}
           resources:
             requests: {cpu: "2", memory: 2Gi}
             limits: {cpu: "4", memory: 4Gi}
@@ -94,12 +96,15 @@ spec:
         - name: coturn
           image: coturn/coturn:4.19.2-r0
           args: [-c, /etc/media/turnserver.conf]
+          readinessProbe:
+            tcpSocket: {port: 3478}
           resources:
             requests: {cpu: "100m", memory: 128Mi}
             limits: {cpu: "1", memory: 512Mi}
           securityContext:
             allowPrivilegeEscalation: false
-            capabilities: {drop: [ALL]}
+            # باینری رسمی turnserver با file capability ساخته شده است.
+            capabilities: {drop: [ALL], add: [NET_BIND_SERVICE]}
           volumeMounts:
             - {name: configuration, mountPath: /etc/media, readOnly: true}
             - {name: tls, mountPath: /etc/turn-tls, readOnly: true}

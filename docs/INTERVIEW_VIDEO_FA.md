@@ -38,7 +38,7 @@ Worker مستقل با `python -m app.interview_media.worker` اجرا می‌ش
 `k8s/overlays/interviews` یک overlay اختیاری روی پایه موجود است. روی سرور اشتراکی، `k8s/overlays/interviews-server` فقط سرویس‌های رسانه را به Kubernetes اضافه می‌کند و `deploy/docker-compose.interviews.yml` اتصال بک‌اند و Worker رسانه به آن را برقرار می‌کند. رندر محلی هر دو overlay بررسی شده است. فایل فعال‌سازی روی سرور، راه‌اندازی را در دیپلوی GitHub درخواست می‌کند. تصاویر نسخه مشخص از Docker Hub وارد containerd می‌شوند. Silo، فورک نگهداری‌شده MinIO، به‌دلیل عدم دسترسی به تصاویر رسمی MinIO استفاده شده و رمزنگاری آن در تست واقعی تأیید شده است.
 
 - Secret با نام `interview-backend-secrets` شامل متغیرهای بالا است.
-- Secret با نام `interview-media-config` سه فایل `livekit.yaml`، `egress.yaml` و `turnserver.conf` را نگه می‌دارد.
+- Secret با نام `interview-media-config` سه فایل `livekit.yaml`، `egress.yaml` و `turnserver.conf` را نگه می‌دارد. برای بررسی آمادگی Egress، مقدار `health_port: 17982` در تنظیمات آن لازم است. در overlay سرور گواهی CA ذخیره‌سازی نیز به همین Secret اضافه می‌شود.
 - `interview-sfu-tls` گواهی دامنه واقعی تماس است. دامنه نمونه `video.example.invalid` در Ingress باید جایگزین شود.
 - `interview-turn-tls` گواهی دامنه TURN را نگه می‌دارد.
 - LiveKit و Egress باید به یک Redis مشترک و کلید API یکسان متصل باشند. برای جداسازی داده سرویس رسانه، DB مجزای Redis پیشنهاد می‌شود.
@@ -47,7 +47,7 @@ Worker مستقل با `python -m app.interview_media.worker` اجرا می‌ش
 - Coturn باید احراز هویت shared-secret، realm، external IP، گواهی TLS و بازه محدود relay داشته باشد. همان secret در `rtc.turn_servers` سرویس LiveKit تنظیم می‌شود.
 - پورت‌های TURN و relay، مسیر رفت‌وبرگشت رسانه و NAT باید در فایروال محیط مقصد بررسی شوند.
 - SFU و Coturn از hostNetwork استفاده می‌کنند. اثر NetworkPolicy روی hostNetwork به CNI وابسته است. فایروال Node و دسترسی Egress به نشانی رسانه SFU باید صریحاً برای محیط مقصد تنظیم و تست شوند.
-- برای SFU و TURN باید Node مناسب و بدون تداخل پورت انتخاب شود. Egress به‌تنهایی درخواست ۲ CPU و ۲ GiB حافظه دارد. ظرفیت سرور اشتراکی فعلی برای این مجموعه تأیید نشده است.
+- برای SFU و TURN باید Node مناسب و بدون تداخل پورت انتخاب شود. در overlay سرور اشتراکی، درخواست Egress به ۲۵۰ میلی‌هسته و ۲۵۶ MiB و سقف آن به یک CPU و یک GiB محدود شده است. StatefulSetهای Redis و S3، گواهی داخلی S3 و شروع Coturn با قابلیت ضروری باینری رسمی در overlay محلی با موفقیت بررسی شدند. ظرفیت تماس اینترنتی سرور مقصد با تماس واقعی اندازه‌گیری می‌شود.
 
 مرجع تنظیمات سرویس [پیکربندی LiveKit](https://github.com/livekit/livekit/blob/master/config-sample.yaml) و مرجع ضبط [Track Egress](https://docs.livekit.io/transport/media/ingress-egress/egress/track/) است.
 
