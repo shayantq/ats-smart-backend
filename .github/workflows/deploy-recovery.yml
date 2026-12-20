@@ -76,17 +76,7 @@ jobs:
           tag="sha-$(git rev-parse --short=7 HEAD)"
           backend="${IMAGE_NAMESPACE}/ats-smart-backend:${tag}"
           frontend="${IMAGE_NAMESPACE}/ats-smart-frontend:${tag}"
-          timeout 300 docker pull "$backend"
-          timeout 300 docker pull "$frontend"
-          size=$(docker image inspect --format '{{.Size}}' "$backend" "$frontend" | awk '{n+=$1} END {printf "%.0f",n}')
-          free=$(ssh production "df -B1 --output=avail '${DEPLOY_PATH}' | tail -1" | tr -d ' ')
-          (( free - size > 10737418240 )) || { echo 'Insufficient disk reserve'; exit 1; }
-          timeout 900 bash -o pipefail -c 'docker save "$1" "$2" | gzip -1 | ssh production "gzip -dc | docker load"' _ "$backend" "$frontend"
-          for image in "$backend" "$frontend"; do
-            expected=$(docker image inspect --format '{{.Id}}' "$image")
-            actual=$(ssh production "docker image inspect --format '{{.Id}}' '$image'")
-            [[ "$expected" == "$actual" ]] || { echo 'Image identity mismatch'; exit 1; }
-          done
+          bash deploy/transfer-release-images.sh "$backend" "$frontend"
       - name: Upload tested deployment files
         run: |
           set -euo pipefail

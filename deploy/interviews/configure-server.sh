@@ -191,6 +191,10 @@ INTERVIEW_RECORDING_S3_ACCESS_KEY=$s3_user
 INTERVIEW_RECORDING_S3_SECRET_KEY=$s3_password
 INTERVIEW_MAX_ACTIVE_ROOMS=1
 ENV
+owner=$(stat -c '%u' "$project/secrets")
+group=$(stat -c '%g' "$project/secrets")
+install -o "$owner" -g "$group" -m 0600 "$config/interview-video.env" "$project/secrets/interview-video.env.next"
+mv -f "$project/secrets/interview-video.env.next" "$project/secrets/interview-video.env"
 echo 'media_stack_ready=1'
 echo 'activation_config_prepared=1'
 trap - ERR
