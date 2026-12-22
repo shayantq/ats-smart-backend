@@ -1,0 +1,10 @@
+-r requirements-audio-benchmark.txt
+pytest==8.3.3
+pytest-asyncio==0.24.0
+cryptography==44.0.3
+fakeredis[lua]==2.26.1
+psutil==6.1.1
+greenlet==3.1.1
+black==24.10.0
+flake8==7.1.1
+jsonschema==4.26.0

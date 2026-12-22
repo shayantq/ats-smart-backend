@@ -8,6 +8,10 @@
 .github
 .gitignore
 .venv
+.venv-audio
+audio-analytics/reports
+audio-analytics/scratch
+audio-analytics/*.env
 venv
 __pycache__
 **/__pycache__

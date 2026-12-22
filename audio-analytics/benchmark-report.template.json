@@ -1,0 +1,94 @@
+{
+  "schema_version": 2,
+  "meaning": "قالب گزارش پذیرش؛ null یعنی هنوز اندازه‌گیری نشده است.",
+  "fixture": {
+    "kind": null,
+    "reviewed": false,
+    "mixed_fa_en": false,
+    "duration_sec": null
+  },
+  "runtime": {
+    "algorithm_version": null,
+    "asr_model_sha256": null,
+    "threads": null,
+    "cpu_quota": null,
+    "memory_limit_bytes": null,
+    "peak_child_rss_bytes": null,
+    "cgroup_memory_peak_bytes": null,
+    "oom_kill_delta": null
+  },
+  "timing": {
+    "status": "UNVERIFIED",
+    "target_sec": 180,
+    "download_sec": null,
+    "decode_sec": null,
+    "vad_sec": null,
+    "transcription_sec": null,
+    "features_sec": null,
+    "upload_sec": null,
+    "total_sec": null
+  },
+  "storage": {
+    "mode": null,
+    "tls_verified": false,
+    "at_rest_encryption_evidence": null,
+    "cleanup_errors": null
+  },
+  "reference_evaluation": {
+    "status": "UNVERIFIED",
+    "wer": null,
+    "cer": null,
+    "cer_normalization": null,
+    "timestamp_start_error_ms_p95": null,
+    "timestamp_end_error_ms_p95": null,
+    "timestamp_match_coverage": null,
+    "timestamp_drift_ms_per_min": null,
+    "timestamp_offset_ms": null,
+    "timestamp_drift_span_sec": null,
+    "repeatability_start_delta_ms_p95": null,
+    "repeatability_end_delta_ms_p95": null
+  },
+  "speaker_attribution": {
+    "status": "UNVERIFIED",
+    "two_track_fixture": null,
+    "accuracy_fraction": null,
+    "candidate_precision": null,
+    "candidate_recall": null,
+    "reference_speech_sec": null,
+    "speaker_confusion_sec": null,
+    "missed_speech_sec": null,
+    "false_alarm_sec": null,
+    "unknown_or_overlap_sec": null,
+    "unlabelled_sec": null,
+    "scorable_timeline_coverage_fraction": null,
+    "confusion_sec": null
+  },
+  "quality": {
+    "reviewed_labels_available": false,
+    "true_low_quality": null,
+    "missed_low_quality": null,
+    "false_low_quality": null,
+    "gating_violations": null
+  },
+  "api_isolation": {
+    "status": "UNVERIFIED",
+    "minimum_samples": null,
+    "baseline_p95_ms": null,
+    "during_p95_ms": null,
+    "max_increase_ms": null,
+    "max_ratio": null,
+    "baseline_p99_ms": null,
+    "during_p99_ms": null,
+    "max_p99_increase_ms": null,
+    "max_p99_ratio": null,
+    "overlap_verified": false
+  },
+  "consumer_contract": {
+    "status": "UNVERIFIED",
+    "turn_taking_status": null,
+    "turn_taking_latency": null,
+    "schema_validated": false,
+    "identity_validated": false
+  },
+  "limitations": []
+}

@@ -1,0 +1,126 @@
+{
+  "$defs": {
+    "QualityInterval": {
+      "additionalProperties": false,
+      "properties": {
+        "start_sec": {
+          "minimum": 0.0,
+          "title": "Start Sec",
+          "type": "number"
+        },
+        "end_sec": {
+          "exclusiveMinimum": 0.0,
+          "title": "End Sec",
+          "type": "number"
+        },
+        "quality": {
+          "enum": [
+            "ok",
+            "low_audio_quality"
+          ],
+          "title": "Quality",
+          "type": "string"
+        }
+      },
+      "required": [
+        "start_sec",
+        "end_sec",
+        "quality"
+      ],
+      "title": "QualityInterval",
+      "type": "object"
+    },
+    "ReferenceWord": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "start_sec": {
+          "minimum": 0.0,
+          "title": "Start Sec",
+          "type": "number"
+        },
+        "end_sec": {
+          "exclusiveMinimum": 0.0,
+          "title": "End Sec",
+          "type": "number"
+        },
+        "language": {
+          "enum": [
+            "fa",
+            "en"
+          ],
+          "title": "Language",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "start_sec",
+        "end_sec",
+        "language"
+      ],
+      "title": "ReferenceWord",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1,
+      "default": 1,
+      "enum": [
+        1
+      ],
+      "title": "Version",
+      "type": "integer"
+    },
+    "reviewed": {
+      "title": "Reviewed",
+      "type": "boolean"
+    },
+    "kind": {
+      "enum": [
+        "consented_human",
+        "synthetic_tts"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "duration_sec": {
+      "exclusiveMinimum": 0.0,
+      "maximum": 1800.0,
+      "title": "Duration Sec",
+      "type": "number"
+    },
+    "words": {
+      "items": {
+        "$ref": "#/$defs/ReferenceWord"
+      },
+      "maxItems": 12000,
+      "minItems": 1,
+      "title": "Words",
+      "type": "array"
+    },
+    "quality_intervals": {
+      "items": {
+        "$ref": "#/$defs/QualityInterval"
+      },
+      "maxItems": 1000,
+      "title": "Quality Intervals",
+      "type": "array"
+    }
+  },
+  "required": [
+    "reviewed",
+    "kind",
+    "duration_sec",
+    "words"
+  ],
+  "title": "Reference",
+  "type": "object"
+}

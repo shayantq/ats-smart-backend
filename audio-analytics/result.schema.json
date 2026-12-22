@@ -1,0 +1,838 @@
+{
+  "$defs": {
+    "Acoustics": {
+      "additionalProperties": false,
+      "properties": {
+        "f0_mean_hz": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "F0 Mean Hz"
+        },
+        "f0_std_hz": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "F0 Std Hz"
+        },
+        "voiced_frame_fraction": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Voiced Frame Fraction",
+          "type": "number"
+        },
+        "jitter_local_ratio": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Jitter Local Ratio"
+        },
+        "shimmer_local_ratio": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Shimmer Local Ratio"
+        },
+        "mfcc_mean": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 13,
+          "minItems": 13,
+          "title": "Mfcc Mean",
+          "type": "array"
+        },
+        "mfcc_variance": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 13,
+          "minItems": 13,
+          "title": "Mfcc Variance",
+          "type": "array"
+        },
+        "limitations": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Limitations",
+          "type": "array"
+        }
+      },
+      "required": [
+        "voiced_frame_fraction",
+        "mfcc_mean",
+        "mfcc_variance",
+        "limitations"
+      ],
+      "title": "Acoustics",
+      "type": "object"
+    },
+    "Gap": {
+      "additionalProperties": false,
+      "properties": {
+        "start_sec": {
+          "minimum": 0.0,
+          "title": "Start Sec",
+          "type": "number"
+        },
+        "gap_ms": {
+          "title": "Gap Ms",
+          "type": "number"
+        },
+        "overlap": {
+          "title": "Overlap",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "start_sec",
+        "gap_ms",
+        "overlap"
+      ],
+      "title": "Gap",
+      "type": "object"
+    },
+    "LatencySummary": {
+      "additionalProperties": false,
+      "properties": {
+        "mean_ms": {
+          "title": "Mean Ms",
+          "type": "number"
+        },
+        "variance_ms2": {
+          "minimum": 0.0,
+          "title": "Variance Ms2",
+          "type": "number"
+        },
+        "n_turns": {
+          "minimum": 1,
+          "title": "N Turns",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "mean_ms",
+        "variance_ms2",
+        "n_turns"
+      ],
+      "title": "LatencySummary",
+      "type": "object"
+    },
+    "Pause": {
+      "additionalProperties": false,
+      "properties": {
+        "start_sec": {
+          "minimum": 0.0,
+          "title": "Start Sec",
+          "type": "number"
+        },
+        "end_sec": {
+          "exclusiveMinimum": 0.0,
+          "title": "End Sec",
+          "type": "number"
+        },
+        "pause_sec": {
+          "exclusiveMinimum": 0.0,
+          "title": "Pause Sec",
+          "type": "number"
+        }
+      },
+      "required": [
+        "start_sec",
+        "end_sec",
+        "pause_sec"
+      ],
+      "title": "Pause",
+      "type": "object"
+    },
+    "Speech": {
+      "additionalProperties": false,
+      "properties": {
+        "word_count": {
+          "minimum": 0,
+          "title": "Word Count",
+          "type": "integer"
+        },
+        "recording_wpm": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Recording Wpm"
+        },
+        "duration_sec": {
+          "exclusiveMinimum": 0.0,
+          "maximum": 1800.0,
+          "title": "Duration Sec",
+          "type": "number"
+        },
+        "long_pauses": {
+          "items": {
+            "$ref": "#/$defs/Pause"
+          },
+          "title": "Long Pauses",
+          "type": "array"
+        },
+        "pause_mean_sec": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pause Mean Sec"
+        },
+        "pause_variance_sec2": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pause Variance Sec2"
+        },
+        "analyzed_duration_sec": {
+          "minimum": 0.0,
+          "title": "Analyzed Duration Sec",
+          "type": "number"
+        },
+        "coverage_fraction": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Coverage Fraction",
+          "type": "number"
+        },
+        "wpm_good_quality_windows": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Wpm Good Quality Windows"
+        }
+      },
+      "required": [
+        "word_count",
+        "duration_sec",
+        "long_pauses",
+        "analyzed_duration_sec",
+        "coverage_fraction"
+      ],
+      "title": "Speech",
+      "type": "object"
+    },
+    "TrackResult": {
+      "additionalProperties": false,
+      "properties": {
+        "track_index": {
+          "minimum": 0,
+          "title": "Track Index",
+          "type": "integer"
+        },
+        "duration_sec": {
+          "exclusiveMinimum": 0.0,
+          "maximum": 1800.0,
+          "title": "Duration Sec",
+          "type": "number"
+        },
+        "language": {
+          "title": "Language",
+          "type": "string"
+        },
+        "timeline_offset_sec": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Timeline Offset Sec"
+        },
+        "speech": {
+          "$ref": "#/$defs/Speech"
+        },
+        "speech_diagnostic": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Speech Diagnostic"
+        },
+        "invalid_word_timestamp_count": {
+          "minimum": 0,
+          "title": "Invalid Word Timestamp Count",
+          "type": "integer"
+        },
+        "word_timestamps": {
+          "items": {
+            "$ref": "#/$defs/WordTime"
+          },
+          "title": "Word Timestamps",
+          "type": "array"
+        },
+        "windows": {
+          "items": {
+            "$ref": "#/$defs/Window"
+          },
+          "maxItems": 360,
+          "minItems": 1,
+          "title": "Windows",
+          "type": "array"
+        }
+      },
+      "required": [
+        "track_index",
+        "duration_sec",
+        "language",
+        "speech",
+        "speech_diagnostic",
+        "invalid_word_timestamp_count",
+        "word_timestamps",
+        "windows"
+      ],
+      "title": "TrackResult",
+      "type": "object"
+    },
+    "TurnTaking": {
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "else": {
+            "properties": {
+              "mean_ms": {
+                "type": "null"
+              },
+              "variance_ms2": {
+                "type": "null"
+              },
+              "intervals": {
+                "maxItems": 0
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "status": {
+                "const": "available"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "mean_ms": {
+                "type": "number"
+              },
+              "variance_ms2": {
+                "type": "number"
+              },
+              "intervals": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "available",
+            "missing_interviewer_track",
+            "no_interviewer_speech",
+            "missing_synchronized_turns",
+            "no_speaker_transition"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "intervals": {
+          "items": {
+            "$ref": "#/$defs/Gap"
+          },
+          "title": "Intervals",
+          "type": "array"
+        },
+        "mean_ms": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Mean Ms"
+        },
+        "variance_ms2": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Variance Ms2"
+        },
+        "diagnostics": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Diagnostics",
+          "type": "array"
+        }
+      },
+      "required": [
+        "status",
+        "intervals",
+        "mean_ms",
+        "diagnostics"
+      ],
+      "title": "TurnTaking",
+      "type": "object"
+    },
+    "Window": {
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "quality": {
+                "const": "low_audio_quality"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "acoustics": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ],
+      "properties": {
+        "start_sec": {
+          "minimum": 0.0,
+          "title": "Start Sec",
+          "type": "number"
+        },
+        "end_sec": {
+          "exclusiveMinimum": 0.0,
+          "title": "End Sec",
+          "type": "number"
+        },
+        "timeline_start_sec": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Timeline Start Sec"
+        },
+        "quality": {
+          "enum": [
+            "ok",
+            "low_audio_quality"
+          ],
+          "title": "Quality",
+          "type": "string"
+        },
+        "snr_db": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Snr Db"
+        },
+        "snr_method": {
+          "const": "speech_nonspeech_power_estimate",
+          "default": "speech_nonspeech_power_estimate",
+          "enum": [
+            "speech_nonspeech_power_estimate"
+          ],
+          "title": "Snr Method",
+          "type": "string"
+        },
+        "rms_dbfs": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rms Dbfs"
+        },
+        "clipped_fraction": {
+          "anyOf": [
+            {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Clipped Fraction"
+        },
+        "diagnostic": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Diagnostic"
+        },
+        "quality_reasons": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Quality Reasons",
+          "type": "array"
+        },
+        "snr_threshold_db": {
+          "default": 10.0,
+          "maximum": 40.0,
+          "minimum": 0.0,
+          "title": "Snr Threshold Db",
+          "type": "number"
+        },
+        "speech_frames": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Speech Frames",
+          "type": "integer"
+        },
+        "noise_frames": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Noise Frames",
+          "type": "integer"
+        },
+        "noise_floor_dbfs": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Noise Floor Dbfs"
+        },
+        "speech_plus_noise_dbfs": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Speech Plus Noise Dbfs"
+        },
+        "acoustics": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Acoustics"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "start_sec",
+        "end_sec",
+        "quality",
+        "snr_db",
+        "diagnostic",
+        "acoustics"
+      ],
+      "title": "Window",
+      "type": "object"
+    },
+    "WordTime": {
+      "additionalProperties": false,
+      "properties": {
+        "start_sec": {
+          "minimum": 0.0,
+          "title": "Start Sec",
+          "type": "number"
+        },
+        "end_sec": {
+          "exclusiveMinimum": 0.0,
+          "title": "End Sec",
+          "type": "number"
+        }
+      },
+      "required": [
+        "start_sec",
+        "end_sec"
+      ],
+      "title": "WordTime",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "else": {
+        "properties": {
+          "turn_taking_latency": {
+            "type": "null"
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "turn_taking": {
+            "properties": {
+              "status": {
+                "const": "available"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "turn_taking_latency": {
+            "type": "object"
+          }
+        }
+      }
+    }
+  ],
+  "properties": {
+    "version": {
+      "const": "audio-descriptive-v6",
+      "enum": [
+        "audio-descriptive-v6"
+      ],
+      "title": "Version",
+      "type": "string"
+    },
+    "tenant_id": {
+      "format": "uuid",
+      "title": "Tenant Id",
+      "type": "string"
+    },
+    "interview_id": {
+      "format": "uuid",
+      "title": "Interview Id",
+      "type": "string"
+    },
+    "tracks": {
+      "items": {
+        "$ref": "#/$defs/TrackResult"
+      },
+      "maxItems": 32,
+      "minItems": 1,
+      "title": "Tracks",
+      "type": "array"
+    },
+    "turn_taking": {
+      "$ref": "#/$defs/TurnTaking"
+    },
+    "turn_taking_latency": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LatencySummary"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "turn_timing_source": {
+      "enum": [
+        "unavailable",
+        "synchronized_vad",
+        "reviewed"
+      ],
+      "title": "Turn Timing Source",
+      "type": "string"
+    },
+    "diagnostics": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Diagnostics",
+      "type": "array"
+    },
+    "timings": {
+      "additionalProperties": {
+        "type": "number"
+      },
+      "title": "Timings",
+      "type": "object"
+    },
+    "denoise_for_asr_only": {
+      "title": "Denoise For Asr Only",
+      "type": "boolean"
+    },
+    "transcription_mode": {
+      "enum": [
+        "batched",
+        "context_chunks"
+      ],
+      "title": "Transcription Mode",
+      "type": "string"
+    },
+    "attribution_method": {
+      "const": "authenticated_separate_tracks",
+      "enum": [
+        "authenticated_separate_tracks"
+      ],
+      "title": "Attribution Method",
+      "type": "string"
+    },
+    "attribution_accuracy": {
+      "default": null,
+      "title": "Attribution Accuracy",
+      "type": "null"
+    },
+    "attribution_diagnostic": {
+      "const": "not_measured_against_labeled_audio",
+      "enum": [
+        "not_measured_against_labeled_audio"
+      ],
+      "title": "Attribution Diagnostic",
+      "type": "string"
+    },
+    "asr_model_sha256": {
+      "anyOf": [
+        {
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Asr Model Sha256"
+    },
+    "job_id": {
+      "anyOf": [
+        {
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Job Id"
+    },
+    "runtime_sha256": {
+      "anyOf": [
+        {
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Runtime Sha256"
+    }
+  },
+  "required": [
+    "version",
+    "tenant_id",
+    "interview_id",
+    "tracks",
+    "turn_taking",
+    "turn_taking_latency",
+    "turn_timing_source",
+    "diagnostics",
+    "timings",
+    "denoise_for_asr_only",
+    "transcription_mode",
+    "attribution_method",
+    "attribution_diagnostic"
+  ],
+  "title": "Result",
+  "type": "object"
+}

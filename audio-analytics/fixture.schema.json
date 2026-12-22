@@ -1,0 +1,159 @@
+{
+  "$defs": {
+    "FixtureTrack": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-zA-Z0-9_-]{1,48}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "candidate",
+            "interviewer"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "audio_file": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Audio File",
+          "type": "string"
+        },
+        "duration_sec": {
+          "exclusiveMinimum": 0.0,
+          "maximum": 1800.0,
+          "title": "Duration Sec",
+          "type": "number"
+        },
+        "offset_sec": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Offset Sec"
+        },
+        "reference_file": {
+          "anyOf": [
+            {
+              "maxLength": 1024,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reference File"
+        }
+      },
+      "required": [
+        "id",
+        "role",
+        "audio_file",
+        "duration_sec"
+      ],
+      "title": "FixtureTrack",
+      "type": "object"
+    },
+    "SpeakerAnnotation": {
+      "additionalProperties": false,
+      "properties": {
+        "track_id": {
+          "title": "Track Id",
+          "type": "string"
+        },
+        "start_sec": {
+          "minimum": 0.0,
+          "title": "Start Sec",
+          "type": "number"
+        },
+        "end_sec": {
+          "exclusiveMinimum": 0.0,
+          "title": "End Sec",
+          "type": "number"
+        },
+        "speaker": {
+          "enum": [
+            "candidate",
+            "interviewer",
+            "silence",
+            "overlap",
+            "unknown"
+          ],
+          "title": "Speaker",
+          "type": "string"
+        }
+      },
+      "required": [
+        "track_id",
+        "start_sec",
+        "end_sec",
+        "speaker"
+      ],
+      "title": "SpeakerAnnotation",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1,
+      "default": 1,
+      "enum": [
+        1
+      ],
+      "title": "Version",
+      "type": "integer"
+    },
+    "kind": {
+      "enum": [
+        "consented_human",
+        "synthetic"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "reviewed": {
+      "title": "Reviewed",
+      "type": "boolean"
+    },
+    "annotations_complete": {
+      "default": false,
+      "title": "Annotations Complete",
+      "type": "boolean"
+    },
+    "tracks": {
+      "items": {
+        "$ref": "#/$defs/FixtureTrack"
+      },
+      "maxItems": 2,
+      "minItems": 1,
+      "title": "Tracks",
+      "type": "array"
+    },
+    "annotations": {
+      "items": {
+        "$ref": "#/$defs/SpeakerAnnotation"
+      },
+      "maxItems": 12000,
+      "title": "Annotations",
+      "type": "array"
+    }
+  },
+  "required": [
+    "kind",
+    "reviewed",
+    "tracks"
+  ],
+  "title": "FixtureBundle",
+  "type": "object"
+}

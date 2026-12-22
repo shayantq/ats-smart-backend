@@ -1,0 +1,29 @@
+services:
+  audio-analytics:
+    profiles: ["audio"]
+    build:
+      context: ..
+      dockerfile: audio-analytics/Dockerfile
+      target: runtime
+    env_file: worker.env
+    environment:
+      AUDIO_MODEL_PATH: /models/base
+    volumes:
+      - ../models/audio/base:/models/base:ro
+    networks: [application]
+    cpus: 1.0
+    mem_limit: 1536m
+    memswap_limit: 1536m
+    pids_limit: 128
+    read_only: true
+    tmpfs:
+      - /tmp:size=536870912,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: on-failure:3
+    stop_grace_period: 15s
+
+networks:
+  application:
+    external: true
+    name: ${ATS_DOCKER_NETWORK:?Set ATS_DOCKER_NETWORK to the existing application network}

@@ -3,6 +3,10 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 .venv/
+/.venv-audio/
+/audio-analytics/*.env
+/audio-analytics/reports/
+/audio-analytics/scratch/
 venv/
 .pytest_cache/
 .coverage

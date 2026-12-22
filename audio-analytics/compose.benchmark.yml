@@ -1,0 +1,22 @@
+services:
+  audio-benchmark:
+    profiles: ["audio-benchmark"]
+    build:
+      context: ..
+      dockerfile: audio-analytics/Dockerfile
+      target: benchmark
+    volumes:
+      - ../models/audio/base:/models/base:ro
+      - ./scratch:/fixtures:ro
+      - ./reports:/srv/ats/audio-analytics/reports
+    cpus: 1.0
+    mem_limit: 1536m
+    memswap_limit: 1536m
+    pids_limit: 128
+    read_only: true
+    tmpfs:
+      - /tmp:size=536870912,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: "no"
+    stop_grace_period: 15s
