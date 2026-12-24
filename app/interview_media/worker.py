@@ -6,6 +6,7 @@ import logging
 from livekit import api
 from sqlalchemy import select
 
+from app.audio_analytics.timing import recording_sync
 from app.core.config import settings
 from app.core.redis_client import get_redis_client
 from app.core.tenancy import SYSTEM_CONTEXT, use_tenant_context
@@ -32,6 +33,35 @@ def verified_tracks(tracks):
         and {track["kind"] for track in tracks.values()} == {"audio", "video"}
         and all(track.get("status") == "verified" for track in tracks.values())
     )
+
+
+def file_timing(result):
+    # زمان فایل Egress برای عیب یابی است و به مبدا پخش تبدیل نمی‌شود.
+    def positive(name):
+        value = getattr(result, name, None)
+        return value if type(value) is int and value > 0 else None
+
+    return {name: positive(name) for name in ("started_at", "ended_at", "duration")}
+
+
+def build_manifest(interview, media):
+    tracks = media["tracks"]
+    sync = recording_sync(tracks)
+    media["synchronization"] = sync.model_dump(mode="json")
+    items = []
+    for i, track in enumerate(tracks.values()):
+        ns = sync.offset_ns(i)
+        track["offset_sec"] = None if ns is None else ns / 1_000_000_000
+        items.append({key: track[key] for key in ("kind", "key", "bytes", "offset_sec")})
+    return {
+        "version": 2,
+        "tenant_id": str(interview.tenant_id),
+        "interview_id": str(interview.id),
+        "consent_version": interview.consent_version,
+        "consent_accepted_at": interview.consent_accepted_at.isoformat(),
+        "tracks": items,
+        "synchronization": media["synchronization"],
+    }
 
 
 async def reconcile(interview_id):
@@ -150,6 +180,7 @@ async def reconcile(interview_id):
                     track["status"] = "failed"
                     continue
                 track["bytes"] = await storage.verify_object(key)
+                track["file_timing"] = file_timing(info.file_results[0])
                 track["key"] = key
                 track["status"] = "verified"
             else:
@@ -163,14 +194,7 @@ async def reconcile(interview_id):
                 key = f"interviews/{interview.tenant_id.hex}/{interview.id.hex}/{interview.room_id}/manifest.json"
                 interview.recording_url = await storage.save_manifest(
                     key,
-                    {
-                        "version": 1,
-                        "tenant_id": str(interview.tenant_id),
-                        "interview_id": str(interview.id),
-                        "consent_version": interview.consent_version,
-                        "consent_accepted_at": interview.consent_accepted_at.isoformat(),
-                        "tracks": [{"kind": t["kind"], "key": t["key"], "bytes": t["bytes"]} for t in tracks.values()],
-                    },
+                    build_manifest(interview, media),
                 )
                 interview.recording_ready_at = interview.recording_ready_at or utc_now()
                 interview.media_status = "ready"

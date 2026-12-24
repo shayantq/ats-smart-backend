@@ -14,6 +14,7 @@ import {getDossierReview} from '../services/dossierReviewApi';
 import { STATUS_COLUMNS, type ApplicationListItem } from "../types/application";
 import { useAppSelector } from "../store/hooks";
 import ScheduleInterview from "./interview/ScheduleInterview";
+import InterviewList from "./interview/InterviewList";
 
 interface CandidateDossierProps {
   application: ApplicationListItem;
@@ -25,6 +26,7 @@ const CandidateRadar = lazy(() => import("./CandidateRadar"));
 export default function CandidateDossier({ application, onClose }: CandidateDossierProps) {
   const canSchedule = useAppSelector(state => ["Admin", "HR_Manager"].includes(state.auth.user?.role ?? ""));
   const [identityHidden,setIdentityHidden]=useState(false);
+  const [interviewsOpen, setInterviewsOpen] = useState(false);
   const queryClient=useQueryClient();
   const query = useQuery({
     queryKey:["application-dossier",application.application_id],
@@ -99,7 +101,13 @@ export default function CandidateDossier({ application, onClose }: CandidateDoss
         {query.isError && <div role="alert" className="my-4 border-s-2 border-red-300 dark:border-red-400 ps-4 text-red-800 dark:text-red-300">دریافت جزئیات پرونده ممکن نشد؛ دسترسی و اتصال را بررسی کنید. <button onClick={()=>void query.refetch()} className="underline">تلاش مجدد</button></div>}
         {query.data && !query.data.resume_id && <p role="status" className="my-4 text-caption text-muted">این درخواست قدیمی هنوز به نسخهٔ مشخصی از رزومه متصل نشده است.</p>}
         {!identityHidden&&<>
-        {canSchedule && <ScheduleInterview applicationId={application.application_id} />}
+        {canSchedule && (
+          <div className="mb-4 grid gap-3">
+            <ScheduleInterview applicationId={application.application_id} />
+            <button type="button" aria-expanded={interviewsOpen} onClick={() => setInterviewsOpen(open => !open)} className="justify-self-start rounded border border-rule px-3 py-2 text-sm hover:bg-wash">مصاحبه‌های این درخواست</button>
+            {interviewsOpen && <InterviewList key={application.application_id} filters={{ applicationId: application.application_id }} emptyMessage="برای این درخواست مصاحبه‌ای ثبت نشده است." canViewAudio />}
+          </div>
+        )}
         {query.data&&<DossierOverview parsed={parsed} processing={processing} accountName={application.candidate_name}/>}
         {!!parsed?._review_warning&&<p role="status" className="my-3 border-s-2 border-amber-600 ps-3 text-caption">اصلاح انسانی اعمال شده است؛ محاسبات و امتیاز قبلی باید با این اصلاح بازبینی شوند.</p>}
         <div className="grid min-w-0 gap-x-8 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">

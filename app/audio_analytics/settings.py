@@ -17,6 +17,8 @@ class AudioSettings(BaseSettings):
     AUDIO_MIN_SNR_DB: float = Field(default=10.0, ge=0, le=40, allow_inf_nan=False)
     AUDIO_JOB_TIMEOUT_SEC: int = Field(default=600, ge=30, le=1800)
     AUDIO_MAX_ATTEMPTS: int = Field(default=3, ge=1, le=5)
+    AUDIO_MIN_HOST_AVAILABLE_MIB: int = Field(default=0, ge=0, le=8192)
+    AUDIO_ABORT_HOST_AVAILABLE_MIB: int = Field(default=0, ge=0, le=8192)
     DATABASE_URL: str = ""
     REDIS_URL: str = ""
     INTERVIEW_RECORDING_S3_BUCKET: str = ""
@@ -28,6 +30,8 @@ class AudioSettings(BaseSettings):
 
     @model_validator(mode="after")
     def configured(self):
+        if self.AUDIO_ABORT_HOST_AVAILABLE_MIB > self.AUDIO_MIN_HOST_AVAILABLE_MIB:
+            raise ValueError("invalid_audio_memory_reserve")
         if self.AUDIO_ANALYTICS_ENABLED and not all(
             (
                 self.AUDIO_MODEL_PATH,

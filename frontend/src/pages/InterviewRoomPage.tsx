@@ -11,6 +11,35 @@ interface RoomState {
   can_join: boolean;
 }
 interface JoinResponse { server_url: string; token: string; state: RoomState }
+type Device = "mic" | "camera";
+const touchDevice = () => navigator.maxTouchPoints > 0 || /Android|iPhone|iPad/i.test(navigator.userAgent);
+
+async function deviceMessage(kind: Device, reason: unknown) {
+  const label = kind === "mic" ? "میکروفون" : "دوربین";
+  switch ((reason as { name?: string } | null)?.name) {
+    case "NotAllowedError":
+    case "SecurityError": {
+      const feature = kind === "mic" ? "microphone" : "camera";
+      const policy = (document as Document & { featurePolicy?: { allowsFeature(name: string): boolean } }).featurePolicy;
+      if (policy?.allowsFeature(feature) === false) {
+        return `دسترسی به ${label} در این صفحه محدود شده است. لینک اتاق را مستقیم در مرورگر باز کنید. (P1)`;
+      }
+      let permission: PermissionState | undefined;
+      try {
+        permission = (await navigator.permissions.query({ name: feature as PermissionName })).state;
+      } catch { /* برخی مرورگرها استعلام این مجوز را پشتیبانی نمی‌کنند. */ }
+      const status = permission === "granted" ? "مجاز (P2)" : permission === "denied" ? "رد شده (P3)" :
+        permission === "prompt" ? "نیازمند تأیید (P4)" : "نامشخص (P5)";
+      const hint = permission === "denied" ? "مجوز همین سایت و برنامهٔ مرورگر را بررسی کنید." :
+        "مجوز برنامهٔ مرورگر و کلید سراسری دسترسی دستگاه را بررسی کنید.";
+      return `دسترسی به ${label} برقرار نشد. سیاست صفحه: ${policy ? "مجاز" : "نامشخص"}، مجوز مرورگر: ${status}. ${hint}`;
+    }
+    case "NotFoundError": return `${label} پیدا نشد. صفحه را در مرورگر اصلی گوشی باز کنید.`;
+    case "NotReadableError": return `${label} در دسترس نیست. برنامه‌های دیگری را که از آن استفاده می‌کنند ببندید.`;
+    case "OverconstrainedError": return `تنظیمات ${label} با این دستگاه سازگار نیست.`;
+    default: return `فعال‌سازی یا ارسال ${label} انجام نشد. دوباره تلاش کنید.`;
+  }
+}
 
 export default function InterviewRoomPage({ interviewId }: { interviewId: string }) {
   const [state, setState] = useState<RoomState | null>(null);
@@ -19,8 +48,12 @@ export default function InterviewRoomPage({ interviewId }: { interviewId: string
   const [error, setError] = useState("");
   const [recordingConsent, setRecordingConsent] = useState(false);
   const [analysisConsent, setAnalysisConsent] = useState(false);
-  const [mic, setMic] = useState(true);
-  const [camera, setCamera] = useState(true);
+  const [mic, setMic] = useState(false);
+  const [camera, setCamera] = useState(false);
+  const [issues, setIssues] = useState<Partial<Record<Device, string>>>({});
+  const [pending, setPending] = useState<Partial<Record<Device, boolean>>>({});
+  const [capturing, setCapturing] = useState<Device | null>(null);
+  const [blocked, setBlocked] = useState(false);
   const room = useRef<Room | null>(null);
   const socket = useRef<WebSocket | null>(null);
   const media = useRef<HTMLDivElement>(null);
@@ -34,8 +67,10 @@ export default function InterviewRoomPage({ interviewId }: { interviewId: string
       .catch(() => { if (mounted.current) setError("اتاق در دسترس نیست یا اجازه ورود ندارید."); });
     return () => {
       mounted.current = false;
+      const current = room.current;
+      room.current = null;
       socket.current?.close();
-      void room.current?.disconnect();
+      void current?.disconnect();
     };
   }, [path]);
 
@@ -54,43 +89,69 @@ export default function InterviewRoomPage({ interviewId }: { interviewId: string
   async function join() {
     setBusy(true);
     setError("");
+    setMic(false);
+    setCamera(false);
+    setIssues({});
+    setPending({});
+    setCapturing(null);
+    setBlocked(false);
     const connection = new Room({ adaptiveStream: true, dynacast: true });
     room.current = connection;
+    const playback = () => {
+      if (room.current === connection) setBlocked(!connection.canPlaybackAudio || !connection.canPlaybackVideo);
+    };
+    connection.on(RoomEvent.AudioPlaybackStatusChanged, playback);
+    connection.on(RoomEvent.VideoPlaybackStatusChanged, playback);
     connection.on(RoomEvent.TrackSubscribed, track => {
+      if (room.current !== connection) return;
       const element = track.attach();
-      if (element instanceof HTMLVideoElement) element.className = "w-full rounded-lg";
+      if (element instanceof HTMLVideoElement) {
+        element.playsInline = true;
+        element.className = "w-full rounded-lg";
+      }
       media.current?.appendChild(element);
     });
     connection.on(RoomEvent.TrackUnsubscribed, track => track.detach().forEach(element => element.remove()));
-    connection.on(RoomEvent.Disconnected, () => { if (mounted.current) setConnected(false); });
+    connection.on(RoomEvent.Disconnected, () => {
+      if (room.current !== connection) return;
+      room.current = null;
+      socket.current?.close();
+      media.current?.replaceChildren();
+      if (preview.current) preview.current.srcObject = null;
+      setConnected(false);
+    });
+    let response: JoinResponse | undefined;
     try {
-      const response = await apiRequest<JoinResponse>(`${path}/join`, { method: "POST" });
-      if (!mounted.current) return;
+      response = await apiRequest<JoinResponse>(`${path}/join`, { method: "POST" });
+      if (room.current !== connection) return;
       await connection.connect(response.server_url, response.token);
-      if (!mounted.current) { await connection.disconnect(); return; }
+      if (room.current !== connection) { await connection.disconnect(); return; }
       setState(response.state);
       setConnected(true);
+    } catch {
+      if (room.current === connection) {
+        setError(response ? "اتصال به سرور تماس برقرار نشد. شبکه را بررسی کنید و دوباره وارد شوید." : "درخواست ورود به اتاق تأیید نشد. وضعیت جلسه و حساب را بررسی کنید.");
+        await connection.disconnect();
+      }
+      return;
+    } finally { if (mounted.current) setBusy(false); }
+    try {
       const base = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000/api/v1";
       const url = new URL(`${base}${path}/events`, window.location.origin);
       url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
       const channel = new WebSocket(url);
       socket.current = channel;
-      channel.onopen = () => channel.send(JSON.stringify({ access_token: getToken(), room_token: response.token }));
+      const roomToken = response.token;
+      channel.onopen = () => channel.send(JSON.stringify({ access_token: getToken(), room_token: roomToken }));
       channel.onmessage = event => {
         try { setState(JSON.parse(event.data) as RoomState); } catch { setError("وضعیت جلسه دریافت نشد."); }
       };
-      channel.onclose = () => { if (mounted.current && connection.state === "connected") setError("ارتباط کنترل جلسه قطع شد. برای دریافت وضعیت تازه دوباره وارد اتاق شوید."); };
-      await connection.localParticipant.setMicrophoneEnabled(true);
-      if (!mounted.current) { await connection.disconnect(); return; }
-      await connection.localParticipant.setCameraEnabled(true);
-      if (!mounted.current) { await connection.disconnect(); return; }
-      const video = connection.localParticipant.getTrackPublication(Track.Source.Camera)?.track;
-      if (video && preview.current) video.attach(preview.current);
+      channel.onclose = () => { if (room.current === connection && connection.state === "connected") setError("ارتباط کنترل جلسه قطع شد. وضعیت جلسه هر ۱۵ ثانیه بررسی می‌شود."); };
     } catch {
-      await connection.disconnect();
-      socket.current?.close();
-      setError("اتصال یا دسترسی به دوربین و میکروفون برقرار نشد.");
-    } finally { setBusy(false); }
+      setError("وضعیت جلسه هر ۱۵ ثانیه بررسی می‌شود.");
+    }
+    // روی گوشی هر درخواست مجوز مستقیماً از لمس دکمهٔ همان دستگاه آغاز می‌شود.
+    if (!touchDevice()) await Promise.all([toggle("mic", connection), toggle("camera", connection)]);
   }
 
   async function consent(accept: boolean) {
@@ -103,11 +164,83 @@ export default function InterviewRoomPage({ interviewId }: { interviewId: string
     finally { setBusy(false); }
   }
 
-  async function toggle(kind: "mic" | "camera") {
+  async function toggle(kind: Device, initial?: Room) {
+    const current = initial ?? room.current;
+    if (!current) return;
+    const enable = !!initial || !(kind === "mic" ? mic : camera);
+    setPending(prev => ({ ...prev, [kind]: true }));
+    setIssues(prev => ({ ...prev, [kind]: undefined }));
+    let sending = false;
+    let expired = false;
     try {
-      if (kind === "mic") { await room.current?.localParticipant.setMicrophoneEnabled(!mic); setMic(!mic); }
-      else { await room.current?.localParticipant.setCameraEnabled(!camera); setCamera(!camera); }
-    } catch { setError("تغییر وضعیت رسانه انجام نشد."); }
+      const participant = current.localParticipant;
+      const source = kind === "mic" ? Track.Source.Microphone : Track.Source.Camera;
+      if (touchDevice() && enable && !participant.getTrackPublication(source)?.track) {
+        if (!navigator.mediaDevices?.getUserMedia) {
+          setIssues(prev => ({ ...prev, [kind]: "این مرورگر امکان دریافت رسانه ندارد. لینک را در Chrome یا Safari باز کنید." }));
+          return;
+        }
+        setCapturing(kind);
+        const timer = window.setTimeout(() => {
+          expired = true;
+          if (room.current !== current) return;
+          setCapturing(null);
+          setPending(prev => ({ ...prev, [kind]: false }));
+          setIssues(prev => ({ ...prev, [kind]: "گوشی به درخواست دسترسی پاسخ نداد. مجوز سایت و برنامهٔ مرورگر را بررسی کنید و دوباره بزنید." }));
+        }, 30000);
+        const tracks = await participant.createTracks({
+          audio: kind === "mic", video: kind === "camera" ? { facingMode: "user" } : false,
+        }).catch(reason => {
+          if (expired) return [];
+          throw reason;
+        }).finally(() => {
+          window.clearTimeout(timer);
+          if (!expired && room.current === current) setCapturing(null);
+        });
+        if (expired || room.current !== current) {
+          tracks.forEach(track => track.stop());
+          return;
+        }
+        const track = tracks.find(item => item.source === source);
+        tracks.filter(item => item !== track).forEach(item => item.stop());
+        if (!track) throw new DOMException("", "NotFoundError");
+        sending = true;
+        try {
+          await participant.publishTrack(track, { source });
+          if (room.current !== current) track.stop();
+        } catch (reason) {
+          track.stop();
+          throw reason;
+        }
+      } else if (kind === "mic") await participant.setMicrophoneEnabled(enable);
+      else await participant.setCameraEnabled(enable);
+      if (room.current !== current) {
+        await current.disconnect();
+        return;
+      }
+      if (kind === "mic") setMic(enable);
+      else {
+        setCamera(enable);
+        if (preview.current && enable) participant.getTrackPublication(Track.Source.Camera)?.track?.attach(preview.current);
+        else if (preview.current) preview.current.srcObject = null;
+      }
+      setIssues(prev => ({ ...prev, [kind]: undefined }));
+    } catch (reason) {
+      const message = sending ? `دسترسی به ${kind === "mic" ? "میکروفون" : "دوربین"} برقرار شد ولی ارسال به سرور ناموفق بود.`
+        : enable ? await deviceMessage(kind, reason) : "قطع رسانه انجام نشد. برای توقف ارسال از اتاق خارج شوید.";
+      if (room.current === current) setIssues(prev => ({ ...prev, [kind]: message }));
+    } finally {
+      if (!expired && room.current === current) setPending(prev => ({ ...prev, [kind]: false }));
+    }
+  }
+
+  async function playRemote() {
+    const current = room.current;
+    if (!current) return;
+    try {
+      await Promise.all([current.startAudio(), current.startVideo()]);
+      if (current === room.current) setBlocked(!current.canPlaybackAudio || !current.canPlaybackVideo);
+    } catch { setError("پخش مسدود است. مجوز پخش مرورگر را بررسی کنید."); }
   }
 
   async function end() {
@@ -137,15 +270,22 @@ export default function InterviewRoomPage({ interviewId }: { interviewId: string
         <button className={button} disabled={busy} onClick={() => void consent(false)}>ادامه بدون ضبط</button></div>
     </fieldset>}
     {state?.role === "candidate" && state.consent_status === "accepted" && <button className={button} disabled={busy} onClick={() => void consent(false)}>لغو رضایت و توقف ضبط</button>}
-    <div className="grid gap-4 md:grid-cols-2"><video ref={preview} autoPlay muted playsInline aria-label="تصویر خودتان" className="w-full rounded-lg bg-slate-900" /><div ref={media} aria-label="رسانه مصاحبه‌کننده یا کارجو" /></div>
+    {connected && <div role="status">به جلسه متصل هستید.
+      {touchDevice() && !mic && !camera && !capturing && !pending.mic && !pending.camera && <p>برای ارسال صدا و تصویر، دکمه‌های روشن‌کردن میکروفون و دوربین را جداگانه بزنید.</p>}
+      {capturing && <p>در انتظار مجوز {capturing === "mic" ? "میکروفون" : "دوربین"} از گوشی…</p>}
+      {touchDevice() && !capturing && (pending.mic || pending.camera) && <p>در حال تغییر وضعیت ارسال رسانه به سرور…</p>}
+      {issues.mic && <p>{issues.mic}</p>}{issues.camera && <p>{issues.camera}</p>}
+    </div>}
+    {connected && blocked && <button className={button} onClick={() => void playRemote()}>پخش صدا و تصویر طرف مقابل</button>}
     <div className="flex flex-wrap gap-3">
       {!connected ? <button className={button} disabled={busy || !state?.can_join} onClick={() => void join()}>ورود به جلسه</button> : <>
-        <button className={button} aria-pressed={mic} onClick={() => void toggle("mic")}>{mic ? "قطع میکروفون" : "روشن‌کردن میکروفون"}</button>
-        <button className={button} aria-pressed={camera} onClick={() => void toggle("camera")}>{camera ? "قطع دوربین" : "روشن‌کردن دوربین"}</button>
+        <button className={button} disabled={pending.mic || (!mic && !!capturing)} aria-pressed={mic} onClick={() => void toggle("mic")}>{mic ? "قطع میکروفون" : "روشن‌کردن میکروفون"}</button>
+        <button className={button} disabled={pending.camera || (!camera && !!capturing)} aria-pressed={camera} onClick={() => void toggle("camera")}>{camera ? "قطع دوربین" : "روشن‌کردن دوربین"}</button>
         <button className={button} onClick={() => { socket.current?.close(); void room.current?.disconnect(); }}>خروج از اتاق</button>
       </>}
       {state?.role === "interviewer" && <button className={button} disabled={busy || !state.can_join} onClick={() => void end()}>پایان جلسه برای همه</button>}
       <a href="/" className={button}>بازگشت به داشبورد</a>
     </div>
+    <div className="grid gap-4 md:grid-cols-2"><div ref={media} aria-label="رسانه مصاحبه‌کننده یا کارجو" /><video ref={preview} hidden={!connected || !camera} autoPlay muted playsInline aria-label="تصویر خودتان" className="w-full rounded-lg bg-slate-900" /></div>
   </section>;
 }

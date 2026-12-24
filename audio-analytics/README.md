@@ -1,6 +1,6 @@
 # Descriptive audio analytics
 
-> شواهد تاریخی v5 و قرارداد و بررسی‌های v6 در [ACCEPTANCE.fa.md](ACCEPTANCE.fa.md) آمده‌اند.
+> شواهد تاریخی و نتیجهٔ آزمایش واقعی v7 در [ACCEPTANCE.fa.md](ACCEPTANCE.fa.md) آمده‌اند.
 > بنچمارک جدید همراه S3 برابر ۳۲۸٫۱۹ ثانیه شد و معیار ۱۸۰ ثانیه را پاس نکرد.
 > اعداد ۱۶۰٫۷ ثانیه در متن زیر مربوط به اجرای تاریخی v4 بدون انتقال S3 هستند.
 
@@ -66,6 +66,9 @@ Spectrogram extraction is per chunk, avoiding the whole-recording spectrogram pe
 language is the primary detected language; it does not enumerate every language spoken.
 The optional `context_chunks` mode uses 28-second ownership regions with one-second context,
 assigns word midpoints to regions and reports multiple region languages as `mixed`.
+Version v7 retries with this mode when invalid word timestamps equal or outnumber valid timestamps
+in the batched model. The context result is selected if it contains valid words and reduces the
+invalid count. The effective mode and initial invalid count accompany the result.
 Word boundary errors can still occur and require labeled speech evaluation. Persian support comes
 from the multilingual model; a Persian accuracy benchmark is still required.
 
@@ -116,7 +119,9 @@ The standalone process is started with the following command after its environme
 ```
 
 The optional Dockerfile builds a separate image. The Compose profile is `audio`; it requires
-`worker.env`, the existing application Docker network in `ATS_DOCKER_NETWORK`, and the local model.
+`worker.env`, the existing application, database and Redis Docker networks (`ATS_DOCKER_NETWORK`,
+`ATS_DOCKER_DATA_NETWORK` and `ATS_DOCKER_CACHE_NETWORK`), the storage CA file in
+`ATS_AUDIO_CA_FILE`, and the local model.
 It exposes no ports, uses a non-root user, read-only filesystem, 512 MiB temporary memory filesystem,
 one CPU, 1536 MiB RAM, no additional swap, and a PID limit. These limits need an actual container
 benchmark before production activation. This implementation has not started Docker or deployed the service.

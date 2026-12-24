@@ -206,6 +206,63 @@ def test_actual_engine_fallback_and_synchronized_routing(monkeypatch, tmp_path, 
         assert result["turn_timing_source"] == "unavailable"
 
 
+@pytest.mark.parametrize("recovery_succeeds", [True, False])
+def test_invalid_batched_timestamps_retry_context_without_mixing_audits(monkeypatch, tmp_path, recovery_succeeds):
+    batched, context = Mock(), Mock()
+    batched_words = [
+        SimpleNamespace(start=1, end=1, word="collapsed"),
+        SimpleNamespace(start=2, end=2, word="invalid"),
+        SimpleNamespace(start=2, end=3, word="original"),
+    ]
+    retry_words = [SimpleNamespace(start=1, end=2 if recovery_succeeds else 1, word="recovered")]
+    batched.transcribe.return_value = (iter([SimpleNamespace(words=batched_words)]), SimpleNamespace(language="fa"))
+    context.transcribe.return_value = (iter([SimpleNamespace(words=retry_words)]), SimpleNamespace(language="en"))
+    monkeypatch.setitem(
+        sys.modules,
+        "faster_whisper",
+        SimpleNamespace(WhisperModel=lambda *args, **kwargs: context, BatchedInferencePipeline=lambda m: batched),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "faster_whisper.vad",
+        SimpleNamespace(
+            VadOptions=lambda **kwargs: kwargs,
+            get_speech_timestamps=lambda *args, **kwargs: [{"start": 16000, "end": 48000}],
+        ),
+    )
+    monkeypatch.setattr(
+        "app.audio_analytics.engine.decode", lambda *args, **kwargs: np.ones(5 * 16000, dtype=np.float32)
+    )
+    spec = {
+        "manifest": {
+            "version": 1,
+            "tenant_id": str(UUID(int=1)),
+            "interview_id": str(UUID(int=2)),
+            "consent_version": "interview-recording-ai-v1",
+            "consent_accepted_at": "2026-01-01T00:00:00+00:00",
+            "tracks": [{"kind": "audio", "key": "candidate.wav", "bytes": 20}],
+        },
+        "model_path": str(tmp_path),
+        "files": {"candidate.wav": str(tmp_path / "candidate.wav")},
+        "evaluation_hmac_key": (b"x" * 32).hex(),
+    }
+    audit = []
+    result = analyze(spec, audit_records=audit)
+    assert batched.transcribe.call_count == context.transcribe.call_count == 1
+    track = result["tracks"][0]
+    assert track["initial_invalid_word_timestamp_count"] == 2
+    if recovery_succeeds:
+        assert result["transcription_mode"] == track["transcription_mode"] == "context_chunks"
+        assert track["invalid_word_timestamp_count"] == 0
+        assert "batched_timestamp_fallback_selected" in result["diagnostics"]
+        assert [x["token"] for x in audit] == [token_hash("recovered", b"x" * 32)]
+    else:
+        assert result["transcription_mode"] == track["transcription_mode"] == "batched"
+        assert track["invalid_word_timestamp_count"] == 2
+        assert "batched_timestamp_fallback_unavailable" in result["diagnostics"]
+        assert [x["token"] for x in audit] == [token_hash(w.word, b"x" * 32) for w in batched_words]
+
+
 def test_unavailable_latency_cannot_carry_numeric_aggregates():
     with pytest.raises(ValidationError):
         TurnTaking(

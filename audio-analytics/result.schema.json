@@ -319,6 +319,35 @@
           "title": "Invalid Word Timestamp Count",
           "type": "integer"
         },
+        "initial_invalid_word_timestamp_count": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Initial Invalid Word Timestamp Count"
+        },
+        "transcription_mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "batched",
+                "context_chunks"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Transcription Mode"
+        },
         "word_timestamps": {
           "items": {
             "$ref": "#/$defs/WordTime"
@@ -512,10 +541,10 @@
           "title": "Snr Db"
         },
         "snr_method": {
-          "const": "speech_nonspeech_power_estimate",
           "default": "speech_nonspeech_power_estimate",
           "enum": [
-            "speech_nonspeech_power_estimate"
+            "speech_nonspeech_power_estimate",
+            "nonzero_nonspeech_power_estimate"
           ],
           "title": "Snr Method",
           "type": "string"
@@ -581,6 +610,12 @@
           "default": 0,
           "minimum": 0,
           "title": "Noise Frames",
+          "type": "integer"
+        },
+        "noise_reference_frames": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Noise Reference Frames",
           "type": "integer"
         },
         "noise_floor_dbfs": {
@@ -683,9 +718,9 @@
   ],
   "properties": {
     "version": {
-      "const": "audio-descriptive-v6",
       "enum": [
-        "audio-descriptive-v6"
+        "audio-descriptive-v6",
+        "audio-descriptive-v7"
       ],
       "title": "Version",
       "type": "string"
@@ -752,7 +787,8 @@
     "transcription_mode": {
       "enum": [
         "batched",
-        "context_chunks"
+        "context_chunks",
+        "mixed"
       ],
       "title": "Transcription Mode",
       "type": "string"

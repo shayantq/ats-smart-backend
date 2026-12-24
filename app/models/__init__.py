@@ -1,4 +1,5 @@
 from app.models.base import Base
+from app.models.interview_analytics import InterviewAnalytics
 from app.models.core import Candidate, Company, Job, User
 from app.models.genai import InterviewQuestion, InterviewQuestionSet
 from app.models.dossier import DossierReviewHead, DossierReviewEvent, DossierAnalysisVersion, DossierReanalysisBatch
@@ -24,6 +25,7 @@ __all__ = [
     "Job",
     "Application",
     "Interview",
+    "InterviewAnalytics",
     "Resume",
     "Skill",
     "Role",

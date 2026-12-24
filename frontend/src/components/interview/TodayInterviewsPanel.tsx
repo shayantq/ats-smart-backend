@@ -1,7 +1,6 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { fetchInterviews } from "../../services/interviewsApi";
-import InterviewRow from "./InterviewRow";
+import { useAppSelector } from "../../store/hooks";
+import InterviewList from "./InterviewList";
 
 function getTodayDateString(): string {
   const now = new Date();
@@ -12,53 +11,31 @@ function getTodayDateString(): string {
 }
 
 export default function TodayInterviewsPanel() {
-  const [showAllPending, setShowAllPending] = useState(false);
+  const [view, setView] = useState<"today" | "pending" | "recorded">("today");
   const todayDate = getTodayDateString();
-
-  // بدون رفرش صفحه: React Query لیست را واکشی و کش می‌کند؛ بعد از ثبت هر
-  // ارزیابی (در EvaluationForm)، همین کوئری invalidate می‌شود و خودکار رفرش می‌شود.
-  const {
-    data: interviews = [],
-    isLoading,
-    isError,
-  } = useQuery({
-    queryKey: ["interviews", showAllPending ? "all-pending" : todayDate],
-    queryFn: () => fetchInterviews(showAllPending ? { status: "Pending" } : { date: todayDate }),
-  });
+  const canViewAudio = useAppSelector(state => ["Admin", "HR_Manager"].includes(state.auth.user?.role ?? ""));
+  const views = {
+    today: { label: "امروز", filters: { date: todayDate }, empty: "امروز مصاحبه‌ای زمان‌بندی نشده." },
+    pending: { label: "ارزیابی‌های معوق", filters: { status: "Pending" as const }, empty: "هیچ فرم ارزیابی معوقه‌ای نیست." },
+    recorded: { label: "ضبط‌شده‌ها", filters: { recorded: true }, empty: "مصاحبه‌ای با ضبط نهایی پیدا نشد." },
+  };
+  const selectedView = view === "recorded" && !canViewAudio ? "today" : view;
+  const { filters, empty } = views[selectedView];
 
   return (
     <div>
-      <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <h2 className="text-sm font-bold text-slate-700 dark:text-slate-200">
-          {showAllPending ? "همه‌ی فرم‌های ارزیابی معوقه" : "مصاحبه‌های امروز"}
-        </h2>
-        <button
-          onClick={() => setShowAllPending((value) => !value)}
-          className="self-start text-xs font-semibold text-slate-700 dark:text-slate-200 hover:underline sm:self-auto"
-        >
-          {showAllPending ? "فقط امروز" : "نمایش همه‌ی معوقه‌ها"}
-        </button>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-sm font-bold">مصاحبه‌ها</h2>
+        <div role="group" aria-label="فیلتر مصاحبه‌ها" className="flex flex-wrap gap-2">
+          {(["today", "pending", "recorded"] as const).filter(key => key !== "recorded" || canViewAudio).map(key => (
+            <button key={key} type="button" aria-pressed={selectedView === key} onClick={() => setView(key)}
+              className={`rounded border border-rule px-3 py-1.5 text-caption ${selectedView === key ? "bg-wash font-bold" : "hover:bg-wash"}`}>
+              {views[key].label}
+            </button>
+          ))}
+        </div>
       </div>
-
-      {isLoading && <p className="p-4 text-sm text-slate-600 dark:text-slate-300">در حال بارگذاری...</p>}
-
-      {isError && (
-        <p className="rounded-lg border border-red-200 dark:border-red-400 bg-red-50 dark:bg-red-950 p-6 text-center text-sm text-red-600 dark:text-red-300">
-          خطا در دریافت لیست مصاحبه‌ها. اتصال به سرور را بررسی کن.
-        </p>
-      )}
-
-      {!isLoading && !isError && interviews.length === 0 && (
-        <p className="rounded-lg border border-dashed border-slate-500 dark:border-slate-500 p-6 text-center text-sm text-slate-600 dark:text-slate-300">
-          {showAllPending ? "هیچ فرم ارزیابی معوقه‌ای نیست." : "امروز مصاحبه‌ای زمان‌بندی نشده."}
-        </p>
-      )}
-
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {interviews.map((interview) => (
-          <InterviewRow key={interview.interview_id} interview={interview} />
-        ))}
-      </div>
+      <InterviewList key={selectedView} filters={filters} emptyMessage={empty} canViewAudio={canViewAudio} />
     </div>
   );
 }

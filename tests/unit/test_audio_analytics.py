@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from app.audio_analytics.authorization import authorized, validate_manifest
+from app.audio_analytics.authorization import RecordingCommitPending, authorized, validate_manifest
 from app.audio_analytics.contracts import Manifest, Turn, quality_aware_speech, turn_intervals, word_metrics
 from app.audio_analytics.features import FRAME, RATE, PraatLibrosaFeatures, quality
 from app.audio_analytics.settings import AudioSettings
@@ -305,6 +305,18 @@ async def test_final_authorization_locks_short_transaction():
         assert row["is_active"]
     assert "FOR SHARE OF i, a, c, u" in db.statements[-1]
     assert ":tenant_id" in db.statements[-1]
+
+
+@pytest.mark.asyncio
+async def test_ready_event_during_commit_retries_without_weakening_consent():
+    row = {**record(), "media_status": "closing", "recording_url": None}
+    with pytest.raises(RecordingCommitPending):
+        async with authorized(Database(row), event()):
+            pytest.fail("pending recording was authorized")
+    row["consent_withdrawn_at"] = WHEN
+    with pytest.raises(Rejected):
+        async with authorized(Database(row), event()):
+            pytest.fail("revoked consent was authorized")
 
 
 def test_model_identity_uses_content_not_size_or_mtime(tmp_path):

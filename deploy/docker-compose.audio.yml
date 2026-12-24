@@ -1,0 +1,28 @@
+# Worker مستقل صوت در پروژهٔ اصلی ATS؛ با فایل محرمانهٔ اختصاصی فعال می‌شود.
+services:
+  audio_analytics:
+    profiles: [audio-analytics]
+    image: ${ATS_AUDIO_IMAGE:-ats-smart-audio-analytics:local}
+    pull_policy: never
+    restart: unless-stopped
+    command: ["python", "-m", "app.audio_analytics.worker"]
+    env_file:
+      - path: secrets/audio-analytics.env
+        format: raw
+    environment:
+      AUDIO_MODEL_PATH: /models/base
+      INTERVIEW_RECORDING_S3_CA_BUNDLE: /run/interview/ca.pem
+    volumes:
+      - ./models/audio/base:/models/base:ro
+      - ./secrets/interview-ca.pem:/run/interview/ca.pem:ro
+    networks: [ats_network, ats_data, ats_cache]
+    cpus: 1.0
+    mem_limit: 1536m
+    memswap_limit: 1536m
+    pids_limit: 128
+    read_only: true
+    tmpfs:
+      - /tmp:size=536870912,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    stop_grace_period: 15s

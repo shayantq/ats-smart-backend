@@ -37,7 +37,9 @@ class Window(Contract):
     timeline_start_sec: float | None = Field(default=None, ge=0)
     quality: Literal["ok", "low_audio_quality"]
     snr_db: float | None
-    snr_method: Literal["speech_nonspeech_power_estimate"] = "speech_nonspeech_power_estimate"
+    snr_method: Literal["speech_nonspeech_power_estimate", "nonzero_nonspeech_power_estimate"] = (
+        "speech_nonspeech_power_estimate"
+    )
     rms_dbfs: float | None = None
     clipped_fraction: float | None = Field(default=None, ge=0, le=1)
     diagnostic: str | None
@@ -45,6 +47,7 @@ class Window(Contract):
     snr_threshold_db: float = Field(default=10.0, ge=0, le=40)
     speech_frames: int = Field(default=0, ge=0)
     noise_frames: int = Field(default=0, ge=0)
+    noise_reference_frames: int = Field(default=0, ge=0)
     noise_floor_dbfs: float | None = None
     speech_plus_noise_dbfs: float | None = None
     acoustics: Acoustics | None
@@ -55,6 +58,13 @@ class Window(Contract):
             raise ValueError("invalid_window")
         if self.quality == "low_audio_quality" and self.acoustics is not None:
             raise ValueError("quality_gate_violated")
+        if self.noise_reference_frames > self.noise_frames:
+            raise ValueError("invalid_noise_reference_count")
+        if self.snr_method == "nonzero_nonspeech_power_estimate":
+            if self.noise_reference_frames < 10:
+                raise ValueError("insufficient_nonsilent_noise_reference")
+            if self.quality == "ok" and (self.snr_db is None or self.snr_db < self.snr_threshold_db):
+                raise ValueError("quality_gate_violated")
         return self
 
 
@@ -81,7 +91,18 @@ class WordTime(Contract):
     end_sec: float = Field(gt=0)
 
 
+class Presentation(Contract):
+    first_pts: int
+    time_base_num: int = Field(gt=0)
+    time_base_den: int = Field(gt=0)
+    sample_rate: int = Field(gt=0)
+    sample_count: int = Field(gt=0)
+    continuous: bool
+    file_start_us: int | None
+
+
 class TrackResult(Contract):
+    presentation: Presentation | None = None
     track_index: int = Field(ge=0)
     duration_sec: float = Field(gt=0, le=1800)
     language: str
@@ -89,6 +110,8 @@ class TrackResult(Contract):
     speech: Speech
     speech_diagnostic: str | None
     invalid_word_timestamp_count: int = Field(ge=0)
+    initial_invalid_word_timestamp_count: int | None = Field(default=None, ge=0)
+    transcription_mode: Literal["batched", "context_chunks"] | None = None
     word_timestamps: list[WordTime]
     windows: list[Window] = Field(min_length=1, max_length=360)
 
@@ -174,7 +197,7 @@ class Result(Contract):
             ]
         }
     )
-    version: Literal[VERSION]
+    version: Literal["audio-descriptive-v6", VERSION]
     tenant_id: UUID
     interview_id: UUID
     tracks: list[TrackResult] = Field(min_length=1, max_length=32)
@@ -184,7 +207,7 @@ class Result(Contract):
     diagnostics: list[str]
     timings: dict[str, float]
     denoise_for_asr_only: bool
-    transcription_mode: Literal["batched", "context_chunks"]
+    transcription_mode: Literal["batched", "context_chunks", "mixed"]
     attribution_method: Literal["authenticated_separate_tracks"]
     attribution_accuracy: None = None
     attribution_diagnostic: Literal["not_measured_against_labeled_audio"]

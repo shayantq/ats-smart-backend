@@ -58,6 +58,8 @@ def capture(tmp_path, monkeypatch):
     monkeypatch.setattr(cv2, "VideoCapture", lambda: stream)
 
     def configure(timestamps, expected=None):
+        clock = dict(time_base_num=1, time_base_den=1000, file_start_us=0, stream_start_pts=0)
+        monkeypatch.setattr(sampling, "presentation_index", lambda *_: (clock, timestamps))
         stream.grab.side_effect = [True] * len(timestamps) + [False]
         stream.get.side_effect = [4, 2, *timestamps]
         monkeypatch.setattr(

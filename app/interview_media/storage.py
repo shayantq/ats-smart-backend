@@ -94,6 +94,22 @@ class RecordingStorage:
     async def verify_object(self, key: str) -> int:
         return await run_in_threadpool(self._verify_object, key)
 
+    def _read_observation(self, key: str) -> bytes:
+        self._check_bucket()
+        head = self.client.head_object(Bucket=self.bucket, Key=key)
+        size = head.get("ContentLength", 0)
+        if head.get("ServerSideEncryption") not in ENCRYPTION_ALGORITHMS or not 0 < size <= 16 * 1024 * 1024:
+            raise MediaUnavailable("audio_observation_not_verified")
+        response = self.client.get_object(Bucket=self.bucket, Key=key, IfMatch=head["ETag"])
+        with response["Body"] as body:
+            content = body.read(size + 1)
+        if len(content) != size:
+            raise MediaUnavailable("audio_observation_size_mismatch")
+        return content
+
+    async def read_observation(self, key: str) -> bytes:
+        return await run_in_threadpool(self._read_observation, key)
+
     async def save_manifest(self, key: str, manifest: dict) -> str:
         await self.check_bucket()
         await run_in_threadpool(

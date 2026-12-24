@@ -1,16 +1,21 @@
 services:
   audio-analytics:
     profiles: ["audio"]
+    image: ${ATS_AUDIO_IMAGE:-ats-audio-analytics:local}
     build:
-      context: ..
+      context: ${ATS_AUDIO_BUILD_CONTEXT:-..}
       dockerfile: audio-analytics/Dockerfile
-      target: runtime
-    env_file: worker.env
+      target: ${ATS_AUDIO_BUILD_TARGET:-runtime}
+    env_file:
+      - path: worker.env
+        format: raw
     environment:
       AUDIO_MODEL_PATH: /models/base
+      INTERVIEW_RECORDING_S3_CA_BUNDLE: /run/interview/ca.pem
     volumes:
       - ../models/audio/base:/models/base:ro
-    networks: [application]
+      - ${ATS_AUDIO_CA_FILE:?Set ATS_AUDIO_CA_FILE to the storage CA certificate}:/run/interview/ca.pem:ro
+    networks: [application, data, cache]
     cpus: 1.0
     mem_limit: 1536m
     memswap_limit: 1536m
@@ -27,3 +32,9 @@ networks:
   application:
     external: true
     name: ${ATS_DOCKER_NETWORK:?Set ATS_DOCKER_NETWORK to the existing application network}
+  data:
+    external: true
+    name: ${ATS_DOCKER_DATA_NETWORK:-ats-smart_ats_data}
+  cache:
+    external: true
+    name: ${ATS_DOCKER_CACHE_NETWORK:-ats-smart_ats_cache}

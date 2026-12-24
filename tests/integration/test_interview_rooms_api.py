@@ -65,3 +65,30 @@ async def test_interviewer_directory_is_manager_and_tenant_scoped(client, make_u
     assert str(interviewer.id) in allowed
     assert str(outsider.id) not in allowed
     assert (await client.get(path, headers=auth_headers(candidate))).status_code == 403
+
+
+async def test_admin_can_schedule_own_video_interview_but_not_assign_another_admin(
+    client, make_application, make_user, enabled_video
+):
+    application, _, _ = await make_application()
+    admin = await make_user(role="Admin")
+    other_admin = await make_user(role="Admin")
+    manager = await make_user(role="HR_Manager")
+    directory = await client.get("/api/v1/interview-rooms/interviewers", headers=auth_headers(admin))
+    allowed = {item["id"] for item in directory.json()}
+    assert str(admin.id) in allowed
+    assert str(other_admin.id) not in allowed
+    payload = {
+        "application_id": str(application.id),
+        "interviewer_id": str(admin.id),
+        "scheduled_at": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(),
+    }
+    assert (await client.post("/api/v1/interviews/", headers=auth_headers(manager), json=payload)).status_code == 422
+    assert (
+        await client.post(
+            "/api/v1/interviews/", headers=auth_headers(admin), json={**payload, "interviewer_id": str(other_admin.id)}
+        )
+    ).status_code == 422
+    created = await client.post("/api/v1/interviews/", headers=auth_headers(admin), json=payload)
+    assert created.status_code == 201
+    assert created.json()["interviewer_id"] == str(admin.id)

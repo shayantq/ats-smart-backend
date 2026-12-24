@@ -54,6 +54,30 @@ def test_missing_noise_reference_is_not_a_measured_low_snr():
     assert "snr_below_threshold" not in result["quality_reasons"]
 
 
+@pytest.mark.parametrize("snr_db, expected_quality", [(20, "ok"), (5, "low_audio_quality")])
+def test_digital_silence_uses_measured_nonsilent_reference_without_lowering_threshold(snr_db, expected_quality):
+    samples, mask = controlled_signal(snr_db)
+    # بیش از نیمی از فریم‌های غیرگفتاری در ضبطِ دارای حذف سکوت دقیقاً صفرند.
+    samples[: 30 * FRAME] = 0
+    result = quality(samples, mask, 10)
+    assert result["snr_method"] == "nonzero_nonspeech_power_estimate"
+    assert result["noise_frames"] == 50
+    assert result["noise_reference_frames"] == 20
+    assert result["snr_db"] == pytest.approx(snr_db, abs=1)
+    assert result["quality"] == expected_quality
+    assert result["snr_threshold_db"] == 10
+
+
+def test_digital_silence_without_enough_measured_noise_remains_gated():
+    samples, mask = controlled_signal(20)
+    samples[: 41 * FRAME] = 0
+    result = quality(samples, mask, 10)
+    assert result["noise_reference_frames"] == 9
+    assert result["snr_db"] is None
+    assert result["quality"] == "low_audio_quality"
+    assert result["quality_reasons"] == ["insufficient_nonsilent_noise_reference"]
+
+
 def test_lowering_snr_threshold_cannot_bypass_clipping_or_low_gain():
     samples, mask = controlled_signal(20)
     quiet = quality(samples * 0.0001, mask, 0)

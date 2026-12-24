@@ -1,6 +1,7 @@
 **
 !requirements-video.txt
 !app/
+!app/media_pts.py
 !app/video_analytics/
 !app/video_analytics/*.py
 !tests/unit/test_video*.py

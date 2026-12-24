@@ -35,4 +35,8 @@ if [[ -f secrets/interview-video.env && -f secrets/interview-ca.pem ]]; then
     compose_files+=(-f deploy/docker-compose.interviews.yml)
 fi
 
+if [[ -f secrets/audio-analytics.env && -f secrets/interview-ca.pem ]]; then
+    compose_files+=(-f deploy/docker-compose.audio.yml)
+fi
+
 exec docker compose "${env_args[@]}" "${compose_files[@]}" "$@"

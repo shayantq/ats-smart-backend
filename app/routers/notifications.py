@@ -18,10 +18,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.deps import get_current_user
 from app.core.pagination import CursorParams, cursor_params, paginate_by_cursor
 from app.db.session import get_db
+from app.interview_analytics.notifications import analytics_events
 from app.models import Notification, User
 from app.schemas.notifications import MarkAllReadResponse, NotificationItem, NotificationListResponse
 
 router = APIRouter()
+router.add_api_websocket_route("/interview-analytics", analytics_events)
 
 
 @router.get(

@@ -30,6 +30,8 @@ def report_batch(batch: tuple[Sample, ...], *, estimate=None, pose=None, quality
     timestamps = []
     for frame in batch:
         row = {"index": frame.frame_index, "timestamp_ms": frame.timestamp_ms, "timeline_ms": frame.timeline_ms}
+        if frame.presentation is not None:
+            row["presentation"] = frame.presentation
         prepared = quality.precheck(frame) if quality is not None else None
         if prepared is not None and prepared[2].shared:
             if estimate is not None:

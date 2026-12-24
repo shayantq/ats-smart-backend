@@ -32,13 +32,27 @@ def quality(samples: np.ndarray, speech: np.ndarray, min_snr_db: float = 10.0) -
     diagnostic = None
     snr = None
     noise = total = None
+    snr_method = "speech_nonspeech_power_estimate"
     speech_frames, noise_frames = int(np.count_nonzero(speech)), int(np.count_nonzero(~speech))
+    noise_reference_frames = 0
     if speech_frames >= 5 and noise_frames >= 10:
-        noise = float(np.median(powers[~speech]))
+        noise_powers = powers[~speech]
+        noise = float(np.median(noise_powers))
         total = float(np.median(powers[speech]))
-        if noise > 1e-12 and total > noise:
+        noise_reference_frames = noise_frames
+        # ضبط‌های مرورگر می‌توانند بین گفتار سکوت دیجیتال تولید کنند؛ این سکوت مرجع نویز نیست.
+        # در این حالت فقط فریم‌های غیرصفرِ غیرگفتاری و همان حداقل ۱۰ فریم معتبرند.
+        if noise <= 1e-12:
+            measured_noise = noise_powers[noise_powers > 1e-12]
+            noise_reference_frames = len(measured_noise)
+            if noise_reference_frames >= 10:
+                noise = float(np.median(measured_noise))
+                snr_method = "nonzero_nonspeech_power_estimate"
+            else:
+                diagnostic = "insufficient_nonsilent_noise_reference"
+        if diagnostic is None and noise > 1e-12 and total > noise:
             snr = 10 * math.log10((total - noise) / noise)
-        else:
+        elif diagnostic is None:
             diagnostic = "snr_unavailable"
     else:
         diagnostic = "insufficient_speech_or_noise_reference"
@@ -55,7 +69,7 @@ def quality(samples: np.ndarray, speech: np.ndarray, min_snr_db: float = 10.0) -
     return {
         "quality": "low_audio_quality" if bad else "ok",
         "snr_db": snr,
-        "snr_method": "speech_nonspeech_power_estimate",
+        "snr_method": snr_method,
         "rms_dbfs": rms_dbfs,
         "clipped_fraction": clipping,
         "diagnostic": diagnostic,
@@ -63,6 +77,7 @@ def quality(samples: np.ndarray, speech: np.ndarray, min_snr_db: float = 10.0) -
         "snr_threshold_db": min_snr_db,
         "speech_frames": speech_frames,
         "noise_frames": noise_frames,
+        "noise_reference_frames": noise_reference_frames,
         "noise_floor_dbfs": 10 * math.log10(max(noise, 1e-12)) if noise is not None else None,
         "speech_plus_noise_dbfs": 10 * math.log10(max(total, 1e-12)) if total is not None else None,
     }

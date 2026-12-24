@@ -22,8 +22,9 @@ import redis.asyncio as redis
 from redis.exceptions import ResponseError
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from .authorization import authorized, validate_manifest
+from .authorization import RecordingCommitPending, authorized, validate_manifest
 from .contracts import VERSION, Manifest
+from .references import PublishedObservation, recording_digest, result_index_key
 from .results import Result
 from .settings import AudioSettings
 from .storage import ObjectStore, Rejected, object_key
@@ -43,13 +44,20 @@ return redis.call('DEL', KEYS[1])
 """
 COMPLETE = """
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return -1 end
-if redis.call('EXISTS', KEYS[2]) == 0 then
+local previous = redis.call('GET', KEYS[2])
+if previous and previous ~= ARGV[6] then return -2 end
+if not previous then
  redis.call('XADD', KEYS[3], '*', 'event_type', 'AUDIO_ANALYTICS_READY',
   'tenant_id', ARGV[4], 'interview_id', ARGV[5], 'result_ref', ARGV[6],
-  'algorithm_version', ARGV[7], 'job_id', ARGV[8])
+  'algorithm_version', ARGV[7], 'job_id', ARGV[8], 'recording_digest', ARGV[11] or '')
  redis.call('SET', KEYS[2], ARGV[6])
+ if KEYS[5] and ARGV[10] then redis.call('SET', KEYS[5], ARGV[10]) end
+elseif KEYS[5] and ARGV[10] then
+ redis.call('SET', KEYS[5], ARGV[10], 'NX')
 end
-redis.call('XACK', KEYS[4], ARGV[2], ARGV[3])
+if ARGV[9] ~= 'publish_only' then
+ redis.call('XACK', KEYS[4], ARGV[2], ARGV[3])
+end
 return 1
 """
 FAIL = """
@@ -83,6 +91,7 @@ def job_identity(manifest_hash: str, hashes: dict, model_hash: str, options: dic
     content = json.dumps(
         {
             "builder": VERSION,
+            "presentation_clock": 1,
             "manifest": manifest_hash,
             "audio": hashes,
             "model": model_hash,
@@ -122,11 +131,11 @@ def runtime_identity() -> str:
     return hashlib.sha256(json.dumps(versions, sort_keys=True).encode() + binary.stdout).hexdigest()
 
 
-async def renew(client, token: str, lost: asyncio.Event):
+async def renew(client, token: str, lost: asyncio.Event, lease=LEASE):
     try:
         while True:
             await asyncio.sleep(5)
-            if not await client.eval(RENEW, 1, LEASE, token, LEASE_MS):
+            if not await client.eval(RENEW, 1, lease, token, LEASE_MS):
                 lost.set()
                 return
     except asyncio.CancelledError:
@@ -144,6 +153,30 @@ async def storage_io(function, *args):
         with suppress(Exception):
             await task
         raise
+
+
+def host_memory_allows(minimum_mib: int) -> bool:
+    if not minimum_mib:
+        return True
+    try:
+        with Path("/proc/meminfo").open(encoding="ascii") as meminfo:
+            for line in meminfo:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) >= minimum_mib * 1024
+    except (OSError, ValueError, IndexError):
+        return False
+    return False
+
+
+async def await_recording_commit(engine, event):
+    for attempt in range(8):
+        try:
+            async with authorized(engine, event) as row:
+                return row
+        except RecordingCommitPending:
+            if attempt == 7:
+                raise
+            await asyncio.sleep(0.25)
 
 
 async def engine_process(
@@ -247,12 +280,12 @@ async def engine_process(
             await proc.wait()
 
 
-async def process(client, engine, store, settings, message_id, event, token, lost, model_hash):
+async def process(client, engine, store, settings, message_id, event, token, lost, model_hash, *, acknowledge=True):
     started = time.perf_counter()
     if event.get("event_type") != "INTERVIEW_RECORDING_READY":
         raise Rejected("unsupported_event")
-    async with authorized(engine, event) as row:
-        pass
+    row = await await_recording_commit(engine, event)
+    LOGGER.info("audio_job_started")
     bucket = settings.INTERVIEW_RECORDING_S3_BUCKET
     # The database reference, rather than a message-supplied arbitrary URL, owns the input.
     prefix = (
@@ -290,6 +323,8 @@ async def process(client, engine, store, settings, message_id, event, token, los
         dedupe = f"audio-analytics:complete:{job_id}"
 
         async def consent_check():
+            if not host_memory_allows(settings.AUDIO_ABORT_HOST_AVAILABLE_MIB):
+                raise RuntimeError("audio_host_memory_pressure")
             async with authorized(engine, event) as current:
                 validate_manifest(event, current, manifest, bucket)
 
@@ -320,6 +355,7 @@ async def process(client, engine, store, settings, message_id, event, token, los
         else:
             result = None
             reference = published_reference
+            LOGGER.info("audio_result_reused")
         if lost.is_set():
             raise Rejected("worker_lease_lost")
         if result is not None:
@@ -336,13 +372,23 @@ async def process(client, engine, store, settings, message_id, event, token, los
         try:
             async with authorized(engine, event, lock=True) as current:
                 validate_manifest(event, current, manifest, bucket)
+                digest = recording_digest(current["recording_url"], current["consent_accepted_at"])
+                pointer = PublishedObservation(
+                    tenant_id=manifest.tenant_id,
+                    interview_id=manifest.interview_id,
+                    recording_digest=digest,
+                    result_ref=reference,
+                    job_id=job_id,
+                    algorithm_version=VERSION,
+                )
                 success = await client.eval(
                     COMPLETE,
-                    4,
+                    5,
                     LEASE,
                     dedupe,
                     "audio-analytics-results",
                     STREAM,
+                    result_index_key(manifest.tenant_id, manifest.interview_id, digest),
                     token,
                     GROUP,
                     message_id,
@@ -351,6 +397,9 @@ async def process(client, engine, store, settings, message_id, event, token, los
                     reference,
                     VERSION,
                     job_id,
+                    "ack" if acknowledge else "publish_only",
+                    pointer.model_dump_json(),
+                    digest,
                 )
                 if success != 1:
                     raise Rejected("worker_lease_lost")
@@ -359,6 +408,7 @@ async def process(client, engine, store, settings, message_id, event, token, los
                 await storage_io(store.delete_result, result_key)
             raise
         LOGGER.info("audio_completed total_ms=%d", int((time.perf_counter() - started) * 1000))
+        return reference
 
 
 async def run(settings: AudioSettings):
@@ -372,11 +422,16 @@ async def run(settings: AudioSettings):
     consumer = secrets.token_hex(12)
     try:
         try:
-            await client.xgroup_create(STREAM, GROUP, id="0", mkstream=True)
+            # راه‌اندازی اول از مرز فعلی آغاز می‌شود. گروه موجود موقع restart دست‌نخورده می‌ماند.
+            await client.xgroup_create(STREAM, GROUP, id="$", mkstream=True)
         except ResponseError as error:
             if "BUSYGROUP" not in str(error):
                 raise
+        LOGGER.info("audio_worker_ready")
         while True:
+            if not host_memory_allows(settings.AUDIO_MIN_HOST_AVAILABLE_MIB):
+                await asyncio.sleep(5)
+                continue
             token = secrets.token_hex(16)
             if not await client.set(LEASE, token, nx=True, px=LEASE_MS):
                 await asyncio.sleep(1)
@@ -411,10 +466,11 @@ async def run(settings: AudioSettings):
                     LOGGER.warning("audio_attempt_failed permanent=%d attempt=%d", permanent, count)
             finally:
                 heartbeat.cancel()
-                with suppress(asyncio.CancelledError):
-                    await heartbeat
-                with suppress(Exception):
-                    await client.eval(RELEASE, 1, LEASE, token)
+                try:
+                    await asyncio.gather(heartbeat, return_exceptions=True)
+                finally:
+                    with suppress(Exception):
+                        await client.eval(RELEASE, 1, LEASE, token)
     finally:
         await client.aclose()
         await engine.dispose()

@@ -6,7 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.security import HTTPAuthorizationCredentials
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 
 from app.core.config import settings
 from app.core.deps import get_current_user
@@ -102,7 +102,10 @@ async def available_interviewers(actor=Depends(get_current_user), db=Depends(get
             .where(
                 User.tenant_id == actor.tenant_id,
                 User.is_active.is_(True),
-                User.role.in_(["HR_Manager", "Interviewer"]),
+                or_(
+                    User.role.in_(["HR_Manager", "Interviewer"]),
+                    and_(User.role == "Admin", User.id == actor.id),
+                ),
             )
             .order_by(User.email)
         )

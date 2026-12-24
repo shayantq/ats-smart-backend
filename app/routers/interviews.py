@@ -24,7 +24,7 @@ from app.interview_media.rooms import close_room, initialize_room, room_link
 from datetime import date as date_type
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -33,7 +33,10 @@ from app.core.tenancy import current_tenant_id
 from app.core.interview_scheduler import cancel_interview_reminder, schedule_interview_reminder
 from app.core.pagination import CursorParams, cursor_params, paginate_by_cursor
 from app.db.session import get_db
-from app.models import Application, Candidate, Interview, Job, User
+from app.interview_media.analysis import PRIVATE_HEADERS, read_interview_analysis, recording_query, unavailable
+from app.models import Application, Candidate, Interview, InterviewAnalytics, Job, User
+from app.schemas.interview_analytics import AnalyticsResponse, AnalyticsState, public_report
+from app.schemas.interview_audio import InterviewAudioAnalysis
 from app.schemas.interviews import (
     InterviewCreateRequest,
     InterviewEvaluationRequest,
@@ -52,7 +55,7 @@ _VALID_INTERVIEWER_ROLES = ("Interviewer", "HR_Manager")
 _INTERVIEW_VIEWER_ROLES = (*INTERVIEW_MANAGER_ROLES, "Interviewer")
 
 
-async def _get_valid_interviewer(db: AsyncSession, interviewer_id: uuid.UUID) -> User:
+async def _get_valid_interviewer(db: AsyncSession, interviewer_id: uuid.UUID, actor: User) -> User:
     """
     کاربر هدف را می‌خواند و نقشش را اعتبارسنجی می‌کند. اگر کاربر اصلاً وجود
     نداشت -> 404. اگر وجود داشت ولی نقشش Interviewer یا HR_Manager نبود
@@ -66,10 +69,14 @@ async def _get_valid_interviewer(db: AsyncSession, interviewer_id: uuid.UUID) ->
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="کاربر مصاحبه‌کننده یافت نشد.")
 
-    if user.role not in _VALID_INTERVIEWER_ROLES:
+    # مدیر سازمان می‌تواند در مصاحبه تصویری، شخصاً مصاحبه‌کننده همان درخواست باشد.
+    admin_self_assignment = (
+        video_configured() and user.is_active and actor.role == "Admin" and user.role == "Admin" and user.id == actor.id
+    )
+    if user.role not in _VALID_INTERVIEWER_ROLES and not admin_self_assignment:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="این کاربر نقش مصاحبه‌کننده (Interviewer) یا کارشناس HR ندارد و نمی‌تواند به یک مصاحبه تخصیص یابد.",
+            detail="این کاربر برای انجام این مصاحبه مجاز یا فعال نیست.",
         )
 
     return user
@@ -143,6 +150,7 @@ async def _build_interview_response(db: AsyncSession, interview: Interview) -> I
 async def create_interview(
     payload: InterviewCreateRequest,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ) -> InterviewResponse:
     """
     ترتیب پردازش:
@@ -157,7 +165,7 @@ async def create_interview(
     if application is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="درخواست موردنظر یافت نشد.")
 
-    interviewer = await _get_valid_interviewer(db, payload.interviewer_id)
+    interviewer = await _get_valid_interviewer(db, payload.interviewer_id, current_user)
 
     if not video_configured() and not payload.meeting_link:
         raise HTTPException(status_code=422, detail="لینک جلسه الزامی است.")
@@ -218,6 +226,51 @@ async def get_interview(
 
 
 @router.get(
+    "/{interview_id}/analytics/",
+    response_model=AnalyticsResponse,
+    response_model_exclude_unset=True,
+    tags=["Interviews"],
+)
+async def get_interview_analytics(
+    interview_id: uuid.UUID,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles(*_INTERVIEW_VIEWER_ROLES)),
+):
+    response.headers.update(PRIVATE_HEADERS)
+    tenant = current_tenant_id()
+    if tenant is None or tenant != current_user.tenant_id:
+        raise HTTPException(403, "دسترسی مجاز نیست.", headers=PRIVATE_HEADERS)
+    # مجوز، رضایت و گزارش در یک نمای تراکنشی خوانده می‌شوند.
+    query = recording_query(interview_id, tenant, current_user.id, current_user.role)
+    query = query.outerjoin(
+        InterviewAnalytics,
+        (InterviewAnalytics.interview_id == Interview.id) & (InterviewAnalytics.tenant_id == Interview.tenant_id),
+    ).add_columns(InterviewAnalytics)
+    row = (await db.execute(query)).mappings().one_or_none()
+    if row is None:
+        raise HTTPException(404, "مصاحبه یافت نشد.", headers=PRIVATE_HEADERS)
+    restriction = unavailable(row)
+    if restriction and restriction.status == "consent_required":
+        raise HTTPException(403, "دسترسی به گزارش مجاز نیست.", headers=PRIVATE_HEADERS)
+    report = row[InterviewAnalytics]
+    if restriction or report is None or report.created_at < row["consent_accepted_at"]:
+        return AnalyticsState(interview_id=interview_id, status="unavailable")
+    return public_report(report)
+
+
+@router.get("/{interview_id}/audio-analysis", response_model=InterviewAudioAnalysis, tags=["Interviews"])
+async def get_audio_analysis(
+    interview_id: uuid.UUID,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> InterviewAudioAnalysis:
+    response.headers.update(PRIVATE_HEADERS)
+    return await read_interview_analysis(db, interview_id, current_user)
+
+
+@router.get(
     "/",
     response_model=InterviewListResponse,
     status_code=status.HTTP_200_OK,
@@ -230,6 +283,7 @@ async def list_interviews(
     evaluation_status: str | None = Query(
         default=None, alias="status", description="فیلتر بر اساس وضعیت فرم ارزیابی: Pending یا Completed"
     ),
+    recorded: bool = Query(default=False, description="فقط مصاحبه‌هایی که ضبط نهایی دارند"),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     page: CursorParams = Depends(cursor_params),
@@ -261,6 +315,8 @@ async def list_interviews(
         query = query.where(Interview.scheduled_at >= day_start, Interview.scheduled_at < day_end)
     if evaluation_status is not None:
         query = query.where(Interview.status == evaluation_status)
+    if recorded:
+        query = query.where(Interview.media_status.in_(("ready", "recorded")), Interview.recording_url.is_not(None))
     if current_user.role == "Interviewer":
         query = query.where(Interview.interviewer_id == current_user.id)
 
@@ -270,7 +326,7 @@ async def list_interviews(
         sort_column=Interview.scheduled_at,
         id_column=Interview.id,
         params=page,
-        descending=False,
+        descending=recorded,
     )
 
     items = [await _build_interview_response(db, interview) for interview in cursor_page.items]
@@ -296,6 +352,7 @@ async def update_interview(
     interview_id: uuid.UUID,
     payload: InterviewUpdateRequest,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ) -> InterviewResponse:
     """
     اگر interviewer_id تغییر کند، دوباره اعتبارسنجی نقش انجام می‌شود. اگر
@@ -315,7 +372,7 @@ async def update_interview(
 
     interviewer: User | None = None
     if "interviewer_id" in update_data:
-        interviewer = await _get_valid_interviewer(db, update_data["interviewer_id"])
+        interviewer = await _get_valid_interviewer(db, update_data["interviewer_id"], current_user)
 
     for field_name, value in update_data.items():
         setattr(interview, field_name, value)

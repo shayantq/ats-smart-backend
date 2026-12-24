@@ -4,22 +4,41 @@
  * - PUT /api/v1/interviews/{id}/evaluation                    ثبت ارزیابی و نمرات
  */
 
-import { apiRequest, fetchAllCursorPages } from "./apiClient";
-import type { Interview, InterviewEvaluationPayload, InterviewStatus } from "../types/interview";
+import { apiRequest } from "./apiClient";
+import type { AudioAnalysis, Interview, InterviewEvaluationPayload, InterviewListResponse, InterviewStatus } from "../types/interview";
 
 export interface FetchInterviewsParams {
   date?: string; // فرمت YYYY-MM-DD
   status?: InterviewStatus;
   applicationId?: string;
+  recorded?: boolean;
 }
 
-export async function fetchInterviews(params: FetchInterviewsParams = {}): Promise<Interview[]> {
+function interviewFilters(params: FetchInterviewsParams): Record<string, string> {
   const queryParams: Record<string, string> = {};
   if (params.date) queryParams.date = params.date;
   if (params.status) queryParams.status = params.status;
   if (params.applicationId) queryParams.application_id = params.applicationId;
+  if (params.recorded) queryParams.recorded = "true";
+  return queryParams;
+}
 
-  return fetchAllCursorPages<Interview>("/interviews/", { params: queryParams });
+export function fetchInterviewPage(
+  params: FetchInterviewsParams,
+  cursor: string | null,
+  direction: "next" | "prev",
+  signal?: AbortSignal,
+): Promise<InterviewListResponse> {
+  const search = new URLSearchParams({ ...interviewFilters(params), limit: "12", direction });
+  if (cursor) search.set("cursor", cursor);
+  return apiRequest<InterviewListResponse>(`/interviews/?${search}`, { signal });
+}
+
+export function fetchInterviewAudioAnalysis(interviewId: string, signal?: AbortSignal): Promise<AudioAnalysis> {
+  return apiRequest<AudioAnalysis>(`/interviews/${encodeURIComponent(interviewId)}/audio-analysis`, {
+    cache: "no-store",
+    signal,
+  });
 }
 
 export async function submitInterviewEvaluation(

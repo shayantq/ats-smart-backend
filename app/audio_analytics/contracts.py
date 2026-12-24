@@ -7,7 +7,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-VERSION = "audio-descriptive-v6"
+from .timing import Synchronization
+
+VERSION = "audio-descriptive-v7"
 
 
 class Contract(BaseModel):
@@ -44,9 +46,18 @@ class Manifest(Contract):
     tracks: list[Track] = Field(min_length=1, max_length=32)
     turns: list[Turn] = Field(default_factory=list, max_length=20000)
     timing_source: Literal["unavailable", "synchronized_vad", "reviewed"] = "unavailable"
+    synchronization: Synchronization | None = None
 
     @model_validator(mode="after")
     def supported(self):
+        sync = self.synchronization
+        if sync is not None:
+            if self.version != 2 or len(sync.segments) != len(self.tracks):
+                raise ValueError("invalid_segment_binding")
+            for i, track in enumerate(self.tracks):
+                ns = sync.offset_ns(i)
+                if track.offset_sec != (None if ns is None else ns / 1_000_000_000):
+                    raise ValueError("inconsistent_track_offset")
         if not any(t.role == "candidate" and t.kind == "audio" for t in self.tracks):
             raise ValueError("missing_candidate_audio")
         if self.version == 1 and (

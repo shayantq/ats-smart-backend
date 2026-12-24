@@ -46,3 +46,51 @@ export interface InterviewEvaluationPayload {
   evaluation_scores: Record<string, number>;
   feedback_text: string;
 }
+
+export interface AudioAcoustics {
+  f0_mean_hz: number | null;
+  f0_std_hz: number | null;
+  voiced_frame_fraction: number;
+  jitter_local_ratio: number | null;
+  shimmer_local_ratio: number | null;
+  mfcc_mean: number[];
+  mfcc_variance: number[];
+}
+
+export interface AudioWindow {
+  start_sec: number;
+  end_sec: number;
+  quality: "ok" | "low_audio_quality";
+  quality_reasons: string[];
+  snr_db: number | null;
+  snr_method: "speech_nonspeech_power_estimate" | "nonzero_nonspeech_power_estimate";
+  noise_reference_frames: number;
+  rms_dbfs: number | null;
+  acoustics: AudioAcoustics | null;
+}
+
+export interface AudioTrack {
+  track_index: number;
+  duration_sec: number;
+  speech: {
+    word_count: number;
+    recording_wpm: number | null;
+    wpm_good_quality_windows: number | null;
+    coverage_fraction: number;
+    analyzed_duration_sec: number;
+    long_pauses: { start_sec: number; end_sec: number; pause_sec: number }[];
+  };
+  windows: AudioWindow[];
+}
+
+export type AudioAnalysis = {
+  status: "no_recording" | "finalizing" | "consent_required" | "not_processed";
+} | {
+  status: "ready";
+  tracks: AudioTrack[];
+  turn_taking: {
+    status: "available" | "missing_interviewer_track" | "no_interviewer_speech" | "missing_synchronized_turns" | "no_speaker_transition";
+    intervals: { start_sec: number; gap_ms: number; overlap: boolean }[];
+  };
+  turn_taking_latency: { mean_ms: number; variance_ms2: number; n_turns: number } | null;
+};

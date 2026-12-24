@@ -21,6 +21,10 @@ WHERE i.id = :interview_id AND i.tenant_id = :tenant_id
 """
 
 
+class RecordingCommitPending(RuntimeError):
+    """رویداد ضبط آماده است و تراکنش نهایی هنوز دیده نمی‌شود."""
+
+
 @asynccontextmanager
 async def authorized(engine, event: dict, lock: bool = False):
     try:
@@ -41,9 +45,11 @@ async def authorized(engine, event: dict, lock: bool = False):
             or row["consent_user_id"] != row["user_id"]
             or row["consent_version"] != "interview-recording-ai-v1"
             or not row["room_ended_at"]
-            or row["media_status"] not in {"ready", "recorded"}
-            or row["recording_url"] != event.get("recording_url")
         ):
+            raise Rejected("recording_not_authorized")
+        if not lock and row["media_status"] == "closing" and row["recording_url"] is None:
+            raise RecordingCommitPending("recording_commit_pending")
+        if row["media_status"] not in {"ready", "recorded"} or row["recording_url"] != event.get("recording_url"):
             raise Rejected("recording_not_authorized")
         yield dict(row)
 
@@ -62,6 +68,14 @@ def validate_manifest(event: dict, row: dict, manifest: Manifest, bucket: str) -
     prefix = f"interviews/{manifest.tenant_id.hex}/{manifest.interview_id.hex}/{row['room_id']}/"
     object_key(event["recording_url"], bucket, prefix)
     state = row["media_state"] or {}
+    sync = manifest.synchronization
+    if (sync.model_dump(mode="json") if sync else None) != state.get("synchronization"):
+        raise Rejected("unverified_timing_provenance")
+    if sync:
+        for segment, track in zip(sync.segments, manifest.tracks):
+            bound = state.get("tracks", {}).get(segment.track_id, {})
+            if bound.get("key") != track.key or bound.get("egress_id") != segment.egress_id:
+                raise Rejected("unverified_track_provenance")
     verified = {t["key"]: t for t in state.get("tracks", {}).values() if t.get("status") == "verified" and t.get("key")}
     if sum(t.bytes for t in manifest.tracks if t.kind == "audio") > 512 * 1024 * 1024:
         raise Rejected("input_too_large")

@@ -13,10 +13,11 @@ import numpy as np
 from .contracts import VERSION, Manifest, Turn, quality_aware_speech, turn_intervals
 from .features import FRAME, RATE, FeatureExtractor, PraatLibrosaFeatures, quality
 from .results import Result
+from app.media_pts import probe
 
 
 def decode(source: Path, destination: Path, channel: int, denoise: bool = False):
-    filters = f"pan=mono|c0=c{channel},aresample={RATE}"
+    filters = f"asetpts=PTS-STARTPTS,pan=mono|c0=c{channel},aresample={RATE}"
     if denoise:
         filters += ",afftdn"
     subprocess.run(
@@ -55,6 +56,13 @@ def decode(source: Path, destination: Path, channel: int, denoise: bool = False)
         if not 0 < wav.getnframes() <= 1800 * RATE:
             raise ValueError("duration_out_of_bounds")
         return np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2").astype(np.float32) / 32768
+
+
+def audio_clock(source, decoded_samples):
+    clock, _ = probe(source, audio=True)
+    if abs(clock["sample_count"] * RATE - decoded_samples * clock["sample_rate"]) > clock["sample_rate"]:
+        clock["continuous"] = False
+    return clock
 
 
 def transcribe_words(
@@ -152,14 +160,14 @@ def analyze(
     }
     extractor = extractor or PraatLibrosaFeatures()
     observer = None
+    attempt_records = []
+    audit_characters = 0
     if audit_records is not None:
         from .evaluation import tokens, token_hash
 
         audit_key = bytes.fromhex(spec["evaluation_hmac_key"])
         if len(audit_key) != 32:
             raise ValueError("invalid_evaluation_key")
-
-        audit_characters = 0
 
         def record_word(text, begin, end):
             nonlocal audit_characters
@@ -168,9 +176,9 @@ def analyze(
                 audit_characters += len(token)
                 if audit_characters > 150000:
                     raise ValueError("character_audit_too_large")
-                if len(audit_records) >= 20000:
+                if len(audit_records) + len(attempt_records) >= 20000:
                     raise ValueError("evaluation_too_large")
-                audit_records.append(
+                attempt_records.append(
                     {
                         "token": token_hash(token, audit_key),
                         "start_sec": begin,
@@ -183,14 +191,18 @@ def analyze(
         observer = record_word
 
     tracks = []
+    recovery_diagnostics = set()
     duration_by_role = {"candidate": 0.0, "interviewer": 0.0}
     measured_turns = []
+    clocks_valid = True
     for index, track in enumerate(manifest.tracks):
         if track.kind != "audio":
             continue
         source = Path(spec["files"][track.key])
         tick = time.perf_counter()
         raw = decode(source, source.parent / f"raw-{index}.wav", track.channel)
+        clock = audio_clock(source, len(raw))
+        clocks_valid &= clock["continuous"]
         duration = len(raw) / RATE
         if speech_records is not None:
             speech_records.append(
@@ -240,9 +252,30 @@ def analyze(
             del raw
             continue
         tick = time.perf_counter()
+        attempt_records = []
+        previous_character_count = audit_characters
         words, invalid_words, language = transcribe_words(
             recognizer, prepared, mask, mode == "batched", spec.get("batch_size", 4), observer
         )
+        initial_invalid_words = invalid_words
+        track_mode = mode
+        if mode == "batched" and invalid_words > 0 and invalid_words >= len(words):
+            # وقتی دست‌کم نیمی از زمان‌ها نامعتبرند، یک بازخوانی مستقل با پنجرهٔ محدود انجام می‌شود.
+            original_records, original_character_count = attempt_records, audit_characters
+            attempt_records, audit_characters = [], previous_character_count
+            try:
+                retry_words, retry_invalid, retry_language = transcribe_words(model, prepared, mask, False, 1, observer)
+            except Exception:
+                retry_words, retry_invalid, retry_language = [], invalid_words, language
+            if retry_words and retry_invalid < invalid_words:
+                words, invalid_words, language = retry_words, retry_invalid, retry_language
+                track_mode = "context_chunks"
+                recovery_diagnostics.add("batched_timestamp_fallback_selected")
+            else:
+                attempt_records, audit_characters = original_records, original_character_count
+                recovery_diagnostics.add("batched_timestamp_fallback_unavailable")
+        if audit_records is not None:
+            audit_records.extend(attempt_records)
         timings["transcription_sec"] += time.perf_counter() - tick
         windows = []
         tick = time.perf_counter()
@@ -267,7 +300,11 @@ def analyze(
                 {
                     "start_sec": begin / RATE,
                     "end_sec": end / RATE,
-                    "timeline_start_sec": track.offset_sec + begin / RATE if track.offset_sec is not None else None,
+                    "timeline_start_sec": (
+                        track.offset_sec + begin / RATE
+                        if track.offset_sec is not None and clock["continuous"]
+                        else None
+                    ),
                     **status,
                     "acoustics": features,
                 }
@@ -281,8 +318,11 @@ def analyze(
                 "duration_sec": duration,
                 "language": language,
                 "timeline_offset_sec": track.offset_sec,
+                "presentation": clock,
                 "speech": metrics,
                 "invalid_word_timestamp_count": invalid_words,
+                "initial_invalid_word_timestamp_count": initial_invalid_words,
+                "transcription_mode": track_mode,
                 "speech_diagnostic": "partial_quality_coverage" if bad else None,
                 "word_timestamps": [
                     {"start_sec": a, "end_sec": b}
@@ -300,9 +340,15 @@ def analyze(
     turns, timing_source = manifest.turns, manifest.timing_source
     if not turns and can_align:
         turns, timing_source = measured_turns, "synchronized_vad"
+    if not clocks_valid:
+        turns, timing_source = [], "unavailable"
+        recovery_diagnostics.add("audio_pts_discontinuity")
     diagnostics = ["missing_timeline_offset"] if any(t["timeline_offset_sec"] is None for t in tracks) else []
     if not any(t.role == "interviewer" for t in audio_tracks):
         diagnostics.append("interviewer_track_not_persisted")
+    diagnostics.extend(sorted(recovery_diagnostics))
+    track_modes = {t["transcription_mode"] for t in tracks}
+    effective_mode = next(iter(track_modes)) if len(track_modes) == 1 else "mixed" if track_modes else mode
     timing = turn_intervals(turns, timing_source, any(t.role == "interviewer" for t in audio_tracks))
     result = {
         "version": VERSION,
@@ -319,7 +365,7 @@ def analyze(
         "diagnostics": diagnostics,
         "timings": timings,
         "denoise_for_asr_only": bool(spec.get("denoise", False)),
-        "transcription_mode": mode,
+        "transcription_mode": effective_mode,
         "attribution_method": "authenticated_separate_tracks",
         "attribution_accuracy": None,
         "attribution_diagnostic": "not_measured_against_labeled_audio",
