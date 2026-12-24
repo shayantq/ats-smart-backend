@@ -141,6 +141,24 @@ def test_local_probe_rejects_external_or_secret_bearing_urls(url):
     assert not loopback_url(url)
 
 
+@pytest.fixture
+def synthetic_audio_clock(monkeypatch):
+    def clock(source, decoded_samples):
+        assert decoded_samples == 5 * 16000
+        return dict(
+            first_pts=0,
+            time_base_num=1,
+            time_base_den=16000,
+            file_start_us=0,
+            sample_rate=16000,
+            sample_count=decoded_samples,
+            continuous=True,
+        )
+
+    monkeypatch.setattr("app.audio_analytics.engine.audio_clock", clock)
+
+
+@pytest.mark.usefixtures("synthetic_audio_clock")
 @pytest.mark.parametrize("two_tracks", [False, True])
 def test_actual_engine_fallback_and_synchronized_routing(monkeypatch, tmp_path, two_tracks):
     """Run engine orchestration with deterministic VAD/ASR, not a loaded model."""
@@ -206,6 +224,7 @@ def test_actual_engine_fallback_and_synchronized_routing(monkeypatch, tmp_path, 
         assert result["turn_timing_source"] == "unavailable"
 
 
+@pytest.mark.usefixtures("synthetic_audio_clock")
 @pytest.mark.parametrize("recovery_succeeds", [True, False])
 def test_invalid_batched_timestamps_retry_context_without_mixing_audits(monkeypatch, tmp_path, recovery_succeeds):
     batched, context = Mock(), Mock()
