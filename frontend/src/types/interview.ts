@@ -94,3 +94,12 @@ export type AudioAnalysis = {
   };
   turn_taking_latency: { mean_ms: number; variance_ms2: number; n_turns: number } | null;
 };
+
+export interface InterviewAnalyticsReport {
+  interview_id: string;
+  status: "pending" | "processing" | "completed" | "failed" | "unavailable";
+  analysis_version?: string;
+  summary?: { text?: string; synchronization?: string; limitations?: string[]; confidence?: number | null };
+  tags?: { code: string; label: string; modality: string; start_ms: number; end_ms: number }[];
+  quality_confidence?: { overall?: number | null };
+}

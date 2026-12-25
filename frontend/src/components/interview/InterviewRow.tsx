@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from "react";
 import EvaluationForm from "./EvaluationForm";
 import InterviewAudioPanel from "./InterviewAudioPanel";
+import InterviewAnalyticsPanel from "./InterviewAnalyticsPanel";
 import type { Interview } from "../../types/interview";
 
 interface InterviewRowProps {
@@ -11,6 +12,7 @@ interface InterviewRowProps {
 export default function InterviewRow({ interview, canViewAudio = false }: InterviewRowProps) {
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [isAudioOpen, setIsAudioOpen] = useState(false);
+  const [isAnalyticsOpen, setIsAnalyticsOpen] = useState(false);
   const formId = useId();
   const audioId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -40,6 +42,7 @@ export default function InterviewRow({ interview, canViewAudio = false }: Interv
               {isAudioOpen ? "بستن تحلیل صوت" : "تحلیل صوت"}
             </button>
           )}
+          {canViewAudio && hasEnded && <button type="button" aria-expanded={isAnalyticsOpen} onClick={() => setIsAnalyticsOpen(open => !open)} className="rounded-md border border-rule px-3 py-1.5 text-xs font-semibold hover:bg-wash">{isAnalyticsOpen ? "بستن گزارش" : "گزارش تحلیلی"}</button>}
           {isCompleted ? (
             <span className="rounded-full bg-emerald-100 dark:bg-emerald-950 px-3 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300">
               تکمیل شده{interview.overall_score !== null ? ` (${interview.overall_score}/۱۰)` : ""}
@@ -60,6 +63,7 @@ export default function InterviewRow({ interview, canViewAudio = false }: Interv
       </div>
 
       {showAudio && isAudioOpen && <InterviewAudioPanel interviewId={interview.interview_id} panelId={audioId} />}
+      {canViewAudio && hasEnded && isAnalyticsOpen && <InterviewAnalyticsPanel interviewId={interview.interview_id} />}
 
       {!isCompleted && isFormOpen && (
         <div id={formId} className="mt-4">

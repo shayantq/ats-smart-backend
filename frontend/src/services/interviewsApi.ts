@@ -41,6 +41,12 @@ export function fetchInterviewAudioAnalysis(interviewId: string, signal?: AbortS
   });
 }
 
+export function fetchInterviewAnalytics(interviewId: string, signal?: AbortSignal) {
+  return apiRequest<import("../types/interview").InterviewAnalyticsReport>(`/interviews/${encodeURIComponent(interviewId)}/analytics/`, {
+    cache: "no-store", signal,
+  });
+}
+
 export async function submitInterviewEvaluation(
   interviewId: string,
   payload: InterviewEvaluationPayload,
