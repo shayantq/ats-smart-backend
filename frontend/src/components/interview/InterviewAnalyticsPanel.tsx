@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { fetchInterviewAnalytics } from "../../services/interviewsApi";
+import { useInterviewAnalyticsEvents } from "../../hooks/useInterviewAnalyticsEvents";
 
 export default function InterviewAnalyticsPanel({ interviewId }: { interviewId: string }) {
+  useInterviewAnalyticsEvents(interviewId);
   const query = useQuery({
     queryKey: ["interview-analytics", interviewId],
     queryFn: ({ signal }) => fetchInterviewAnalytics(interviewId, signal),
