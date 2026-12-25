@@ -102,4 +102,7 @@ export interface InterviewAnalyticsReport {
   summary?: { text?: string; synchronization?: string; limitations?: string[]; confidence?: number | null };
   tags?: { code: string; label: string; modality: string; start_ms: number; end_ms: number }[];
   quality_confidence?: { overall?: number | null };
+  timeline?: { start_ms?: number; end_ms?: number; audio?: number | null; video?: number | null }[];
+  playback_verified?: boolean;
+  playback_url?: string | null;
 }
