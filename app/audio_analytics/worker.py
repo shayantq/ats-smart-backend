@@ -300,6 +300,20 @@ async def process(client, engine, store, settings, message_id, event, token, los
         manifest_hash = await storage_io(store.download, manifest_key, manifest_path, 2 * 1024 * 1024)
         manifest = Manifest.model_validate_json(manifest_path.read_bytes())
         prefix = validate_manifest(event, row, manifest, bucket)
+        if not any(t.kind == "audio" for t in manifest.tracks):
+            # گزارش تصویری مصرف‌کنندهٔ مستقلی دارد. نتیجهٔ صوتی ساختگی تولید نمی‌کنیم.
+            if acknowledge:
+                await client.eval(
+                    "if redis.call('GET',KEYS[1]) == ARGV[1] then "
+                    "return redis.call('XACK',KEYS[2],ARGV[2],ARGV[3]) end return 0",
+                    2,
+                    LEASE,
+                    STREAM,
+                    token,
+                    GROUP,
+                    message_id,
+                )
+            return None
         files, hashes = {}, {}
         for index, track in enumerate(manifest.tracks):
             if track.kind != "audio":
@@ -308,6 +322,11 @@ async def process(client, engine, store, settings, message_id, event, token, los
                 validate_manifest(event, current, manifest, bucket)
             local = directory / f"source-{index}.media"
             hashes[track.key] = await storage_io(store.download, track.key, local, 256 * 1024 * 1024, track.bytes)
+            if manifest.synchronization:
+                segment = manifest.synchronization.segments[index]
+                bound = current["media_state"]["tracks"][segment.track_id]
+                if bound.get("composite_id") and hashes[track.key] != bound.get("sha256"):
+                    raise Rejected("changed_composite_audio")
             files[track.key] = str(local)
         download_sec = time.perf_counter() - download_started
         options = {

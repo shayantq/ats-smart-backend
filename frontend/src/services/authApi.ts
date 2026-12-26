@@ -16,6 +16,7 @@ interface LoginResponse {
 
 interface CurrentUserResponse {
   user_id: string;
+  tenant_id?: string | null;
   email: string;
   role: string;
 }
@@ -42,5 +43,5 @@ export async function registerCandidate(email: string, password: string, dataCon
 
 export async function fetchCurrentUser(): Promise<AuthUser> {
   const me = await apiRequest<CurrentUserResponse>("/auth/me");
-  return { id: me.user_id, email: me.email, role: me.role };
+  return { id: me.user_id, email: me.email, role: me.role, tenant_id: me.tenant_id };
 }

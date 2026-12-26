@@ -41,6 +41,7 @@ async def test_real_consent_recording_encryption_and_single_event(
     configuration = {
         "ENVIRONMENT": "development",
         "INTERVIEW_VIDEO_ENABLED": True,
+        "INTERVIEW_COMPOSITE_ENABLED": False,
         "INTERVIEW_LIVEKIT_URL": "http://127.0.0.1:7880",
         "INTERVIEW_LIVEKIT_PUBLIC_URL": "ws://127.0.0.1:7880",
         "INTERVIEW_LIVEKIT_API_KEY": private["api_key"],

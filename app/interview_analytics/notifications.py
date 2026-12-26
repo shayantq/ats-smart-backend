@@ -3,6 +3,7 @@
 import asyncio
 from collections import deque
 from contextlib import suppress
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 import logging
 from typing import Literal
@@ -10,7 +11,7 @@ from uuid import UUID, uuid5, NAMESPACE_URL
 
 from fastapi import WebSocket, WebSocketDisconnect
 from fastapi.security import HTTPAuthorizationCredentials
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from sqlalchemy import select, func
 
 from app.core.config import settings
@@ -32,6 +33,7 @@ ROLES = ("Admin", "HR_Manager")
 class Login(BaseModel):
     model_config = ConfigDict(extra="forbid")
     access_token: str = Field(min_length=1, max_length=16000)
+    status_updates: bool = False
 
 
 class Ready(BaseModel):
@@ -42,6 +44,20 @@ class Ready(BaseModel):
     interview_id: UUID
     analysis_version: Literal[VERSION]
     completed_at: datetime
+
+
+class Status(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    event_id: UUID
+    event_type: Literal["INTERVIEW_ANALYTICS_STATUS"] = "INTERVIEW_ANALYTICS_STATUS"
+    version: Literal[1] = 1
+    interview_id: UUID
+    analysis_version: Literal[VERSION]
+    status: Literal["processing", "failed"]
+    updated_at: datetime
+
+
+notice = TypeAdapter(Ready | Status)
 
 
 def channel(tenant):
@@ -57,6 +73,25 @@ def event(tenant, row):
         analysis_version=row.analysis_version,
         completed_at=stamp,
     )
+
+
+def status_event(tenant, row):
+    stamp = row.updated_at.astimezone(timezone.utc)
+    key = f"{channel(tenant)}:{row.interview_id}:{row.analysis_version}:{row.status}:{stamp.isoformat()}"
+    return Status(
+        event_id=uuid5(NAMESPACE_URL, key),
+        interview_id=row.interview_id,
+        analysis_version=row.analysis_version,
+        status=row.status,
+        updated_at=stamp,
+    )
+
+
+async def publish(tenant, message):
+    try:
+        await asyncio.wait_for(get_redis_client().publish(channel(tenant), message.model_dump_json()), 3)
+    except Exception:
+        logger.warning("analytics_notification_unavailable")
 
 
 async def locked_report(db, tenant_id, interview_id, expected_digest=None):
@@ -131,10 +166,7 @@ async def finalize_report(
                 raise ValueError("invalid_report")
             ready = event(tenant_id, row)
     # خروج موفق از begin یعنی commit تمام شده است. شکست اعلان نباید نتیجه را باطل کند.
-    try:
-        await asyncio.wait_for(get_redis_client().publish(channel(tenant_id), ready.model_dump_json()), 3)
-    except Exception:
-        logger.warning("analytics_notification_unavailable")
+    await publish(tenant_id, ready)
     return ready
 
 
@@ -153,6 +185,28 @@ async def actor_for(token, tenant, db):
 
 
 async def deliver(socket, token, tenant, seen, hint=None):
+    if hint and hint.event_id in seen:
+        return
+    if isinstance(hint, Status):
+        async with AsyncSessionLocal() as db:
+            viewer = await actor_for(token, tenant, db)
+            model = InterviewAnalytics
+            query = (
+                recording_query(hint.interview_id, tenant, viewer.id, viewer.role)
+                .join(model, (model.interview_id == Interview.id) & (model.tenant_id == Interview.tenant_id))
+                .add_columns(model)
+                .where(
+                    model.status == hint.status,
+                    model.analysis_version == VERSION,
+                    model.created_at >= Interview.consent_accepted_at,
+                )
+            )
+            row = (await db.execute(query)).mappings().one_or_none()
+            if not row or unavailable(row) or status_event(tenant, row[model]) != hint:
+                return
+        await asyncio.wait_for(socket.send_json(hint.model_dump(mode="json")), 5)
+        seen.append(hint.event_id)
+        return
     async with AsyncSessionLocal() as db:
         await actor_for(token, tenant, db)
         # پایگاه داده مرجع است؛ پیام ردیس فقط یک اشاره برای دریافت مجدد است.
@@ -192,6 +246,17 @@ async def deliver(socket, token, tenant, seen, hint=None):
         seen.append(ready.event_id)
 
 
+@asynccontextmanager
+async def subscription(tenant):
+    async with get_redis_client().pubsub() as pub:
+        await pub.subscribe(channel(tenant))
+        try:
+            yield pub
+        finally:
+            with suppress(Exception):
+                await asyncio.wait_for(pub.unsubscribe(channel(tenant)), 2)
+
+
 async def analytics_events(socket: WebSocket):
     if socket.headers.get("origin") != settings.FRONTEND_ORIGIN.rstrip("/") or socket.query_params:
         await socket.close(code=1008)
@@ -202,22 +267,42 @@ async def analytics_events(socket: WebSocket):
         raw = await asyncio.wait_for(socket.receive_text(), 10)
         if len(raw) > 18000:
             raise ValueError()
-        token = Login.model_validate_json(raw).access_token
+        login = Login.model_validate_json(raw)
+        token = login.access_token
         context = context_from_token(token)
         tenant = context.tenant_id
         with use_tenant_context(context):
             async with AsyncSessionLocal() as db:
                 await actor_for(token, tenant, db)
             seen = deque(maxlen=256)
-            async with get_redis_client().pubsub() as pub:
-                await pub.subscribe(channel(tenant))
+            async with subscription(tenant) as pub:
                 listener = asyncio.create_task(socket.receive())
-                await deliver(socket, token, tenant, seen)
+                if login.status_updates:
+                    await socket.send_json({"event_type": "INTERVIEW_ANALYTICS_CONNECTED", "version": 1})
+                else:
+                    await deliver(socket, token, tenant, seen)
                 while not listener.done():
-                    msg = await pub.get_message(ignore_subscribe_messages=True, timeout=15)
-                    if listener.done():
-                        break
-                    hint = Ready.model_validate_json(msg["data"]) if msg else None
+                    read = asyncio.create_task(pub.get_message(ignore_subscribe_messages=True, timeout=15))
+                    try:
+                        await asyncio.wait((listener, read), return_when=asyncio.FIRST_COMPLETED)
+                        if listener.done():
+                            break
+                        msg = read.result()
+                    finally:
+                        if not read.done():
+                            read.cancel()
+                            with suppress(asyncio.CancelledError):
+                                await read
+                    if not msg and login.status_updates:
+                        async with AsyncSessionLocal() as db:
+                            await actor_for(token, tenant, db)
+                        continue
+                    try:
+                        hint = notice.validate_json(msg["data"]) if msg else None
+                    except ValidationError:
+                        continue
+                    if isinstance(hint, Status) and not login.status_updates:
+                        continue
                     await deliver(socket, token, tenant, seen, hint)
     except WebSocketDisconnect:
         pass

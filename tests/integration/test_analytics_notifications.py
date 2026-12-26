@@ -167,6 +167,19 @@ async def test_socket_denials(case):
     socket.close.assert_awaited_once_with(code=1008)
 
 
+@pytest.mark.parametrize("invalid_origin", [True, False])
+async def test_socket_rejects_bad_origin_or_query_before_accept(invalid_origin):
+    socket = ws({})
+    if invalid_origin:
+        socket.headers["origin"] = "https://unknown.invalid"
+    else:
+        socket.query_params = {"access_token": "unused"}
+    await n.analytics_events(socket)
+    socket.close.assert_awaited_once_with(code=1008)
+    socket.accept.assert_not_awaited()
+    socket.receive_text.assert_not_awaited()
+
+
 async def test_live_socket(case):
     socket = ws({"access_token": token(case.hr)})
     sent = asyncio.Event()
@@ -225,3 +238,53 @@ async def test_role_change_after_login(case, db_session):
         await db_session.commit()
         with pytest.raises(ValueError, match="forbidden"):
             await n.deliver(AsyncMock(), raw, case.row.tenant_id, [])
+
+
+async def test_status_commit_scope_and_obsolete_events(case, make_tenant, db_session):
+    from app.interview_analytics.worker import mark
+
+    tenant, interview, _ = case.args
+    async with case.redis.pubsub() as pub:
+        await pub.subscribe(n.channel(tenant))
+        await pub.get_message(timeout=1)
+        assert await mark((tenant, interview), None)
+        processing = n.Status.model_validate_json((await pub.get_message(timeout=1))["data"])
+        seen = []
+        assert await receive(case.hr, seen, processing) == [processing.model_dump(mode="json")]
+        assert await receive(case.hr, seen, processing) == []
+        _, outsider = await make_tenant()
+        assert await receive(outsider, hint=processing) == []
+        assert await mark((tenant, interview), None, "analytics_processing_failed")
+        failed = n.Status.model_validate_json((await pub.get_message(timeout=1))["data"])
+        assert await receive(case.admin, hint=processing) == []
+        assert await receive(case.admin, hint=failed) == [failed.model_dump(mode="json")]
+        case.row.consent_withdrawn_at = datetime.now(timezone.utc)
+        await db_session.commit()
+        assert await receive(case.hr, hint=failed) == []
+
+
+async def test_status_socket_filters_invalid_messages_and_disconnects(case):
+    socket = ws({"access_token": token(case.hr), "status_updates": True})
+    disconnected = asyncio.Event()
+    socket.receive = disconnected.wait
+    connected = asyncio.Event()
+
+    async def capture(data):
+        if data["event_type"] == "INTERVIEW_ANALYTICS_CONNECTED":
+            connected.set()
+        else:
+            disconnected.set()
+
+    socket.send_json.side_effect = capture
+    task = asyncio.create_task(n.analytics_events(socket))
+    try:
+        await asyncio.wait_for(connected.wait(), 3)
+        await case.redis.publish(n.channel(case.row.tenant_id), "invalid")
+        ready = await n.finalize_report(*case.args)
+        await asyncio.wait_for(task, 4)
+        assert socket.send_json.await_count == 2
+        assert socket.send_json.await_args.args[0] == ready.model_dump(mode="json")
+        assert not await case.redis.pubsub_channels()
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)

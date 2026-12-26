@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from .timing import Synchronization
 
 VERSION = "audio-descriptive-v7"
+MAX_AUDIO_SECONDS = 7200
 
 
 class Contract(BaseModel):
@@ -58,7 +59,13 @@ class Manifest(Contract):
                 ns = sync.offset_ns(i)
                 if track.offset_sec != (None if ns is None else ns / 1_000_000_000):
                     raise ValueError("inconsistent_track_offset")
-        if not any(t.role == "candidate" and t.kind == "audio" for t in self.tracks):
+        video_only = (
+            self.version == 2
+            and sync is not None
+            and sync.origin_ns is not None
+            and all(t.role == "candidate" and t.kind == "video" for t in self.tracks)
+        )
+        if not video_only and not any(t.role == "candidate" and t.kind == "audio" for t in self.tracks):
             raise ValueError("missing_candidate_audio")
         if self.version == 1 and (
             self.turns

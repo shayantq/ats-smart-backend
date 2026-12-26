@@ -107,6 +107,16 @@ class Modules(BaseModel):
     video_modules: dict[Literal["upper_body", "facial_movement", "head_pose", "gaze_proxy"], Score | None]
 
 
+class PlaybackPart(BaseModel):
+    has_audio: bool = False
+    index: int
+    identity: Code
+    size: int
+    duration_ms: float
+    anchors: list[tuple[float, float]]
+    ranges: list[tuple[float, float]]
+
+
 class CompletedAnalytics(BaseModel):
     interview_id: UUID
     status: Literal["completed"]
@@ -120,13 +130,14 @@ class CompletedAnalytics(BaseModel):
     module_quality: Modules
     synchronization: Literal["synchronized", "unavailable"]
     limitations: list[Code]
-    playback_verified: Literal[False]
+    playback_verified: bool
+    playback_parts: list[PlaybackPart] = Field(default_factory=list)
 
 
 AnalyticsResponse = CompletedAnalytics | AnalyticsState
 
 
-def public_report(report):
+def public_report(report, row=None):
     if report.status != "completed":
         return AnalyticsState(interview_id=report.interview_id, status=report.status)
     try:
@@ -156,6 +167,9 @@ def public_report(report):
             ):
                 raise ValueError
             tags.append({**tag, "evidence_ids": refs})
+        from app.interview_analytics.playback import resolve
+
+        parts = resolve(report, row) if verified and row is not None else []
         return CompletedAnalytics(
             interview_id=report.interview_id,
             status="completed",
@@ -169,7 +183,8 @@ def public_report(report):
             module_quality=modules,
             synchronization="synchronized" if verified else "unavailable",
             limitations=modules["limitations"],
-            playback_verified=False,
+            playback_verified=bool(parts),
+            playback_parts=parts,
         )
     except (KeyError, TypeError, ValueError, AttributeError, ValidationError):
         return AnalyticsState(interview_id=report.interview_id, status="unavailable")

@@ -95,14 +95,62 @@ export type AudioAnalysis = {
   turn_taking_latency: { mean_ms: number; variance_ms2: number; n_turns: number } | null;
 };
 
+export interface AnalyticsTag {
+  code: string;
+  label: string;
+  modality: "audio" | "video" | "multimodal";
+  start_ms: number;
+  end_ms: number;
+  evidence_ids: number[];
+  category: string;
+  recording_ref: string;
+  rule_version: string;
+  change_at_ms?: number | null;
+  delta_db?: number | null;
+}
+
+export type VideoModule = "facial_movement" | "upper_body" | "head_pose" | "gaze_proxy";
+
+export interface PlaybackPart {
+  has_audio?: boolean;
+  index: number;
+  identity: string;
+  size: number;
+  duration_ms: number;
+  anchors: [number, number][];
+  ranges: [number, number][];
+}
+
 export interface InterviewAnalyticsReport {
   interview_id: string;
   status: "pending" | "processing" | "completed" | "failed" | "unavailable";
   analysis_version?: string;
-  summary?: { text?: string; synchronization?: string; limitations?: string[]; confidence?: number | null };
-  tags?: { code: string; label: string; modality: string; start_ms: number; end_ms: number }[];
-  quality_confidence?: { overall?: number | null };
-  timeline?: { start_ms?: number; end_ms?: number; audio?: number | null; video?: number | null }[];
+  completed_at?: string;
+  summary?: {
+    text?: string; language?: "fa" | "en"; duration_ms?: number; recording_ref?: string;
+    usable_ms?: Partial<Record<"audio" | "video", number>>;
+  };
+  synchronization?: "synchronized" | "unavailable";
+  limitations?: string[];
+  tags?: AnalyticsTag[];
+  evidence?: {
+    id: number; kind: "audio" | "video" | "pause"; start_ms: number; end_ms: number;
+    quality?: string | null; supported?: boolean | null; source: Record<string, unknown>;
+    snr_db?: number | null; rms_dbfs?: number | null; confidence?: number | null;
+    face_status?: string | null; issues?: string[];
+  }[];
+  quality_confidence?: Partial<Record<"audio" | "video" | "overall" | "source_video", number | null>>;
+  module_quality?: {
+    audio_tracks?: {
+      track_index: number; duration_sec?: number | null; coverage_fraction?: number | null;
+      recording_wpm?: number | null; wpm_good_quality_windows?: number | null;
+    }[];
+    video_modules?: Partial<Record<VideoModule, number | null>>;
+  };
+  timeline?: { start_ms: number; end_ms: number; segments: {
+    start_ms: number; end_ms: number; audio_id: number | null; video_id: number | null;
+    pause_ids: number[]; gaps: ("audio" | "video")[];
+  }[] }[];
   playback_verified?: boolean;
-  playback_url?: string | null;
+  playback_parts?: PlaybackPart[];
 }

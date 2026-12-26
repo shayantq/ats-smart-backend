@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { fetchInterviewPage, type FetchInterviewsParams } from "../../services/interviewsApi";
 import InterviewRow from "./InterviewRow";
+import { useAppSelector } from "../../store/hooks";
 
 export default function InterviewList({ filters, emptyMessage, canViewAudio }: {
   filters: FetchInterviewsParams;
@@ -9,8 +10,9 @@ export default function InterviewList({ filters, emptyMessage, canViewAudio }: {
   canViewAudio: boolean;
 }) {
   const [page, setPage] = useState<{ cursor: string | null; direction: "next" | "prev" }>({ cursor: null, direction: "next" });
+  const viewer = useAppSelector(state => state.auth.user);
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["interviews", filters, page],
+    queryKey: ["interviews", filters, page, viewer?.tenant_id, viewer?.id, viewer?.role],
     queryFn: ({ signal }) => fetchInterviewPage(filters, page.cursor, page.direction, signal),
   });
 
@@ -26,7 +28,7 @@ export default function InterviewList({ filters, emptyMessage, canViewAudio }: {
     <>
       {data.items.length > 0 ? (
         <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-2">
-          {data.items.map(interview => <InterviewRow key={interview.interview_id} interview={interview} canViewAudio={canViewAudio} />)}
+          {data.items.map(interview => <InterviewRow key={interview.interview_id} viewer={viewer} interview={interview} canViewAudio={canViewAudio} />)}
         </div>
       ) : <p className="rounded border border-dashed border-rule p-5 text-sm text-muted">{emptyMessage}</p>}
       {(data.has_previous || data.has_next) && (

@@ -96,6 +96,7 @@ health_port: 17982
 redis:
   address: interview-redis.ats-interviews.svc.cluster.local:6379
 cpu_cost:
+  track_composite_cpu_cost: 2.0
   track_cpu_cost: 0.25
 logging:
   level: warn

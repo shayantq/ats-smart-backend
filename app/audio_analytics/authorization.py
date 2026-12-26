@@ -77,6 +77,10 @@ def validate_manifest(event: dict, row: dict, manifest: Manifest, bucket: str) -
             if bound.get("key") != track.key or bound.get("egress_id") != segment.egress_id:
                 raise Rejected("unverified_track_provenance")
     verified = {t["key"]: t for t in state.get("tracks", {}).values() if t.get("status") == "verified" and t.get("key")}
+    if any(t.get("composite_id") for t in verified.values()) and (
+        not sync or set(verified) != {t.key for t in manifest.tracks}
+    ):
+        raise Rejected("incomplete_composite_binding")
     if sum(t.bytes for t in manifest.tracks if t.kind == "audio") > 512 * 1024 * 1024:
         raise Rejected("input_too_large")
     for track in manifest.tracks:

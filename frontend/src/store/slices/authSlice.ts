@@ -2,6 +2,7 @@ import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 
 export interface AuthUser {
   id: string;
+  tenant_id?: string | null;
   email: string;
   role: string;
 }

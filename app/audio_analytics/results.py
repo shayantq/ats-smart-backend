@@ -7,7 +7,7 @@ from statistics import mean, pvariance
 
 from pydantic import ConfigDict, Field, model_validator
 
-from .contracts import Contract, VERSION
+from .contracts import Contract, MAX_AUDIO_SECONDS, VERSION
 
 
 class Acoustics(Contract):
@@ -77,7 +77,7 @@ class Pause(Contract):
 class Speech(Contract):
     word_count: int = Field(ge=0)
     recording_wpm: float | None = Field(default=None, ge=0)
-    duration_sec: float = Field(gt=0, le=1800)
+    duration_sec: float = Field(gt=0, le=MAX_AUDIO_SECONDS)
     long_pauses: list[Pause]
     pause_mean_sec: float | None = Field(default=None, ge=0)
     pause_variance_sec2: float | None = Field(default=None, ge=0)
@@ -104,7 +104,7 @@ class Presentation(Contract):
 class TrackResult(Contract):
     presentation: Presentation | None = None
     track_index: int = Field(ge=0)
-    duration_sec: float = Field(gt=0, le=1800)
+    duration_sec: float = Field(gt=0, le=MAX_AUDIO_SECONDS)
     language: str
     timeline_offset_sec: float | None = Field(default=None, ge=0)
     speech: Speech
@@ -113,7 +113,7 @@ class TrackResult(Contract):
     initial_invalid_word_timestamp_count: int | None = Field(default=None, ge=0)
     transcription_mode: Literal["batched", "context_chunks"] | None = None
     word_timestamps: list[WordTime]
-    windows: list[Window] = Field(min_length=1, max_length=360)
+    windows: list[Window] = Field(min_length=1, max_length=MAX_AUDIO_SECONDS // 5)
 
 
 class Gap(Contract):

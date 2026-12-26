@@ -3,7 +3,7 @@
  * توکن دسترسی کاربر لاگین‌شده را از localStorage می‌خواند (بنگرید tokenStorage.ts).
  */
 
-import { clearToken, getToken, setToken } from "./tokenStorage";
+import { clearToken, getToken, sameSession, setToken } from "./tokenStorage";
 
 /**
  * وقتی سرور یک درخواست احرازشده را با 401 رد کند (توکن منقضی/نامعتبر)، اول یک‌بار با Refresh Token
@@ -29,11 +29,13 @@ let refreshInFlight: Promise<boolean> | null = null;
 
 export function refreshAccessToken(): Promise<boolean> {
   if (!refreshInFlight) {
+    const previous = getToken();
     refreshInFlight = (async () => {
       try {
         const response = await fetch(`${API_BASE_URL}/auth/refresh`, { method: "POST", credentials: "include" });
         if (!response.ok) return false;
         const body = (await response.json()) as { access_token: string };
+        if (previous !== getToken()) return false;
         setToken(body.access_token);
         return true;
       } catch {
@@ -48,14 +50,16 @@ export function refreshAccessToken(): Promise<boolean> {
 
 /** درخواست احرازشده؛ 401 → یک‌بار نوسازی و تکرار؛ نوسازی ناموفق → صفحه‌ی ورود */
 async function fetchWithSession(send: () => Promise<Response>, usedAuth: boolean): Promise<Response> {
+  const original = getToken();
   const response = await send();
-  if (response.status !== 401 || !usedAuth || !getToken()) {
+  if (response.status !== 401 || !usedAuth || !sameSession(original, getToken())) {
     return response;
   }
-  if (await refreshAccessToken()) {
+  if (original !== getToken() || await refreshAccessToken()) {
+    const refreshed = getToken();
     const retried = await send();
-    if (retried.status !== 401) return retried;
-  }
+    if (retried.status !== 401 || refreshed !== getToken()) return retried;
+  } else if (original !== getToken()) return response;
   forceLogin();
   return response;
 }

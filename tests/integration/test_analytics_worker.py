@@ -117,9 +117,32 @@ async def test_commit_and_duplicate(job):
         assert report.summary["synchronization"] == "synchronized"
     await job.redis.xadd(w.STREAM, dict(job.event, event_id=str(uuid4())))
     await job.consume()
-    job.publish.assert_awaited_once()
+    assert notices(job) == ["processing", "completed"]
     job.video.assert_awaited_once()
     assert (await job.redis.xpending(w.STREAM, w.GROUP))["pending"] == 0
+
+
+def notices(job):
+    events = [json.loads(call.args[1]) for call in job.publish.await_args_list]
+    return ["completed" if e["event_type"] == "INTERVIEW_ANALYTICS_READY" else e["status"] for e in events]
+
+
+async def test_video_only_does_not_wait_for_nonexistent_audio(job, db_session):
+    media = state(("video", 0, 5000))
+    video = next(iter(media["tracks"].values()))
+    video["key"] = job.manifest["tracks"][1]["key"]
+    job.row.media_state = media
+    doc = build_manifest(job.row, media)
+    job.manifest.clear()
+    job.manifest.update(doc)
+    await db_session.commit()
+    await job.redis.delete(job.key)
+    await job.consume()
+    report = await job.report()
+    assert report.status == "completed"
+    assert {e["kind"] for e in report.evidence} == {"video"}
+    assert "audio_unavailable" in report.module_quality["limitations"]
+    job.reader.assert_not_awaited()
 
 
 async def test_audio_wait_restart(job):
@@ -130,12 +153,13 @@ async def test_audio_wait_restart(job):
     await job.redis.set(job.key, job.pointer.model_dump_json())
     await job.consume(True)
     assert (await job.report()).status == "completed"
+    assert notices(job) == ["processing", "completed"]
 
 
 async def test_retry_video(job):
     job.video.side_effect = [RuntimeError(), job.batches]
     await job.consume()
-    job.publish.assert_not_awaited()
+    assert notices(job) == ["processing"]
     await job.consume(True)
     assert (await job.report()).status == "completed"
 
@@ -166,7 +190,7 @@ async def test_withdrawal(job, db_session):
     job.video.side_effect = withdraw
     await job.consume()
     assert (await job.report()).summary is None
-    job.publish.assert_not_awaited()
+    assert notices(job) == ["processing"]
 
 
 async def test_manifest_mismatch(job):
@@ -175,7 +199,7 @@ async def test_manifest_mismatch(job):
         await job.consume(attempt > 0)
     assert (await job.report()).status == "failed"
     job.video.assert_not_awaited()
-    job.publish.assert_not_awaited()
+    assert notices(job) == ["processing", "failed"]
 
 
 async def test_audio_absent(job):
@@ -210,14 +234,14 @@ async def test_changed_media_at_commit(job, db_session, monkeypatch):
 
     monkeypatch.setattr(w.notifications, "finalize_report", change)
     await job.consume()
-    job.publish.assert_not_awaited()
+    assert notices(job) == ["processing"]
     assert (await job.report()).status == "processing"
 
 
 async def test_incomplete_video_retried(job):
     job.video.side_effect = [job.batches[:-1], job.batches]
     await job.consume()
-    job.publish.assert_not_awaited()
+    assert notices(job) == ["processing"]
     await job.consume(True)
     assert (await job.report()).status == "completed"
 

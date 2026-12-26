@@ -197,7 +197,7 @@
         },
         "duration_sec": {
           "exclusiveMinimum": 0.0,
-          "maximum": 1800.0,
+          "maximum": 7200.0,
           "title": "Duration Sec",
           "type": "number"
         },
@@ -279,7 +279,7 @@
         },
         "duration_sec": {
           "exclusiveMinimum": 0.0,
-          "maximum": 1800.0,
+          "maximum": 7200.0,
           "title": "Duration Sec",
           "type": "number"
         },
@@ -359,7 +359,7 @@
           "items": {
             "$ref": "#/$defs/Window"
           },
-          "maxItems": 360,
+          "maxItems": 1440,
           "minItems": 1,
           "title": "Windows",
           "type": "array"

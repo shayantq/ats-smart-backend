@@ -54,7 +54,7 @@ def room_token(room: str, identity: str, tenant_id: str, interview_id: str) -> s
                 can_publish=True,
                 can_subscribe=True,
                 can_publish_data=False,
-                can_publish_sources=["camera", "microphone"],
+                can_publish_sources=["camera", "microphone", "screen_share"],
                 can_update_own_metadata=False,
             )
         )
@@ -129,6 +129,43 @@ class LiveKitProvider:
                 if not next_cursor or next_cursor == cursor:
                     return items
                 cursor = next_cursor
+
+    async def start_composite(self, room: str, audio: str, video: str, path: str):
+        if audio == video:
+            raise MediaUnavailable("invalid_candidate_pair")
+        output = api.EncodedFileOutput(
+            file_type=api.EncodedFileType.MP4,
+            filepath=path,
+            disable_manifest=True,
+            s3=api.S3Upload(
+                bucket=settings.INTERVIEW_RECORDING_S3_BUCKET,
+                endpoint=settings.INTERVIEW_RECORDING_S3_ENDPOINT,
+                region=settings.INTERVIEW_RECORDING_S3_REGION,
+                access_key=settings.INTERVIEW_RECORDING_S3_ACCESS_KEY,
+                secret=settings.INTERVIEW_RECORDING_S3_SECRET_KEY,
+                force_path_style=bool(settings.INTERVIEW_RECORDING_S3_ENDPOINT),
+            ),
+        )
+        async with self._client() as client:
+            return await client.egress.start_track_composite_egress(
+                api.TrackCompositeEgressRequest(
+                    room_name=room,
+                    audio_track_id=audio,
+                    video_track_id=video,
+                    file_outputs=[output],
+                    advanced=api.EncodingOptions(
+                        width=640,
+                        height=360,
+                        framerate=24,
+                        video_codec=api.VideoCodec.H264_MAIN,
+                        video_bitrate=800,
+                        key_frame_interval=2,
+                        audio_codec=api.AudioCodec.AAC,
+                        audio_frequency=48000,
+                        audio_bitrate=96,
+                    ),
+                )
+            )
 
     async def start_track(self, room: str, track_id: str, path: str):
         async with self._client() as client:

@@ -39,6 +39,22 @@ def test_room_token_rejects_other_room_tenant_interview_or_actor(video_settings)
     assert not verify_room_token(token + "invalid", *claims)
 
 
+@pytest.mark.parametrize("role", ["candidate", "interviewer"])
+def test_participant_token_allows_screen_video_only_in_bound_room(video_settings, role):
+    identity = participant_identity(role, uuid4())
+    room, tenant, interview = "synthetic-room", str(uuid4()), str(uuid4())
+    token = room_token(room, identity, tenant, interview)
+    claims = api.TokenVerifier(settings.INTERVIEW_LIVEKIT_API_KEY, settings.INTERVIEW_LIVEKIT_API_SECRET).verify(token)
+    grants = claims.video
+    assert grants and grants.room_join and grants.room == room and claims.identity == identity
+    assert grants.can_publish and grants.can_subscribe
+    assert set(grants.can_publish_sources) == {"camera", "microphone", "screen_share"}
+    assert "screen_share_audio" not in grants.can_publish_sources
+    assert not grants.can_publish_data and not grants.can_update_own_metadata
+    assert not any((grants.room_admin, grants.room_create, grants.room_list, grants.room_record, grants.ingress_admin))
+    assert not verify_room_token(token, room, identity, str(uuid4()), interview)
+
+
 def test_consent_requires_both_explicit_booleans():
     with pytest.raises(ValidationError):
         InterviewConsent(recording="true", ai_analysis=True, version=CONSENT_VERSION)
@@ -144,6 +160,10 @@ async def test_worker_records_only_candidate_tracks_with_current_consent(monkeyp
 
     audio = SimpleNamespace(sid="candidate-audio", source=api.TrackSource.MICROPHONE, type=api.TrackType.AUDIO)
     video = SimpleNamespace(sid="candidate-video", source=api.TrackSource.CAMERA, type=api.TrackType.VIDEO)
+    screen = SimpleNamespace(sid="candidate-screen", source=api.TrackSource.SCREEN_SHARE, type=api.TrackType.VIDEO)
+    screen_audio = SimpleNamespace(
+        sid="screen-audio", source=api.TrackSource.SCREEN_SHARE_AUDIO, type=api.TrackType.AUDIO
+    )
     interviewer_video = SimpleNamespace(
         sid="interviewer-video", source=api.TrackSource.CAMERA, type=api.TrackType.VIDEO
     )
@@ -159,7 +179,9 @@ async def test_worker_records_only_candidate_tracks_with_current_consent(monkeyp
     provider = SimpleNamespace(
         participants=AsyncMock(
             return_value=[
-                SimpleNamespace(identity=participant_identity("candidate", candidate), tracks=[audio, video]),
+                SimpleNamespace(
+                    identity=participant_identity("candidate", candidate), tracks=[audio, video, screen, screen_audio]
+                ),
                 SimpleNamespace(
                     identity=participant_identity("interviewer", interview.interviewer_id), tracks=[interviewer_video]
                 ),
@@ -170,12 +192,14 @@ async def test_worker_records_only_candidate_tracks_with_current_consent(monkeyp
         stop_egress=AsyncMock(),
     )
     monkeypatch.setattr(worker, "AsyncSessionLocal", session)
+    monkeypatch.setattr(worker.settings, "INTERVIEW_COMPOSITE_ENABLED", False)
     monkeypatch.setattr(worker, "LiveKitProvider", lambda: provider)
     monkeypatch.setattr(worker, "RecordingStorage", lambda: SimpleNamespace(check_bucket=AsyncMock()))
     await worker.reconcile(interview.id)
     if reason == "accepted":
         assert provider.start_track.await_count == 2
         assert {call.args[1] for call in provider.start_track.await_args_list} == {audio.sid, video.sid}
+        assert set(interview.media_state["tracks"]) == {audio.sid, video.sid}
     else:
         provider.start_track.assert_not_awaited()
         assert not interview.media_state["tracks"]

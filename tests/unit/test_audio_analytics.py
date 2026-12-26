@@ -504,6 +504,30 @@ def test_chunked_asr_has_bounded_inputs_and_unique_midpoint_ownership():
     assert language == "mixed"
 
 
+def test_long_audio_uses_bounded_windows_and_preserves_boundary_speech(tmp_path, monkeypatch):
+    import wave
+    from app.audio_analytics import engine
+
+    path = tmp_path / "long.wav"
+    monkeypatch.setattr(engine, "RATE", 10)
+    monkeypatch.setattr(engine.subprocess, "run", Mock())
+    with wave.open(str(path), "wb") as wav:
+        wav.setparams((1, 2, 10, 0, "NONE", ""))
+        wav.writeframes(np.full(18610, 16384, dtype="<i2").tobytes())
+    audio = engine.decode(tmp_path / "input.flac", path, 0)
+    assert isinstance(audio, engine.WaveSlices)
+
+    def detect(samples, vad_options):
+        assert len(samples) <= 3020
+        assert np.all(samples == 0.5)
+        return [{"start": 0, "end": len(samples)}]
+
+    assert engine.speech_segments(audio, detect, None) == [{"start": 0, "end": 18610}]
+    monkeypatch.setattr(engine, "MAX_AUDIO_SECONDS", 1860)
+    with pytest.raises(ValueError, match="duration_out_of_bounds"):
+        engine.decode(tmp_path / "input.flac", path, 0)
+
+
 def test_chunked_asr_skips_silence():
     from app.audio_analytics.engine import transcribe_words
 

@@ -21,7 +21,7 @@ from app.core.redis_client import get_redis_client
 from app.core.tenancy import TenantContext, use_tenant_context
 from app.interview_media.analysis import load_audio_result
 from app.models import InterviewAnalytics
-from . import notifications, video_worker
+from . import notifications, playback, video_worker
 from .fusion import FusionConfig
 from .recording import fuse_recording
 from .report import VERSION, build_report
@@ -39,9 +39,17 @@ async def mark(ids, digest, failure=None):
             db.add(report)
         elif report.status in {"completed", "failed"} or report.created_at < interview.consent_accepted_at:
             return False
-        report.status = "failed" if failure else "processing"
+        status = "failed" if failure else "processing"
+        if report.status == status:
+            return True
+        report.status = status
         report.failure_code = failure
-        return True
+        await db.flush()
+        await db.refresh(report, ["updated_at"])
+        message = notifications.status_event(ids[0], report) if report.analysis_version == VERSION else None
+    if message:
+        await notifications.publish(ids[0], message)
+    return True
 
 
 async def current(event, manifest=None):
@@ -67,6 +75,7 @@ async def monitored_video(event, manifest, path, remaining):
 
 async def videos(event, manifest, store, directory, final_attempt):
     outputs = {}
+    hashes = {}
     remaining = video_worker.MAX_SAMPLES
     extent = 0
     incomplete = False
@@ -74,12 +83,20 @@ async def videos(event, manifest, store, directory, final_attempt):
         if track.kind != "video" or track.role != "candidate":
             continue
         await current(event, manifest)
-        path = directory / f"{i}.webm"
+        suffix = ".mp4" if track.key.endswith(".mp4") else ".webm"
+        path = directory / f"{i}{suffix}"
         try:
-            await storage_io(store.download, track.key, path, track.bytes, track.bytes)
-            await current(event, manifest)
+            digest = await storage_io(store.download, track.key, path, track.bytes, track.bytes)
+            row = await current(event, manifest)
+            if manifest.synchronization:
+                segment = manifest.synchronization.segments[i]
+                bound = row["media_state"]["tracks"][segment.track_id]
+                if bound.get("composite_id") and digest != bound.get("sha256"):
+                    raise Rejected("changed_composite_video")
             batches = await monitored_video(event, manifest, path, remaining)
             count, end = video_worker.validate_batches(batches, remaining)
+            if manifest.synchronization and manifest.synchronization.origin_ns is not None:
+                hashes[str(i)] = await storage_io(playback.blocks, path)
             outputs[i] = batches
             remaining -= count
             extent = max(extent, end)
@@ -91,7 +108,7 @@ async def videos(event, manifest, store, directory, final_attempt):
             incomplete = True
         finally:
             path.unlink(missing_ok=True)
-    return outputs, extent, incomplete
+    return outputs, extent, incomplete, hashes
 
 
 def assemble(manifest, digest, audio, video, extent, incomplete):
@@ -127,15 +144,16 @@ async def process(client, store, event, ids, digest, wait_audio, final_attempt):
     bucket = settings.INTERVIEW_RECORDING_S3_BUCKET
     prefix = f"interviews/{ids[0].hex}/{ids[1].hex}/{row['room_id']}/"
     key = object_key(row["recording_url"], bucket, prefix)
+    expects_audio = any(t.get("kind") == "audio" for t in row["media_state"]["tracks"].values())
     try:
-        audio = await load_audio_result(client, *ids, row)
+        audio = await load_audio_result(client, *ids, row) if expects_audio else None
     except RedisError:
         raise
     except Exception:
         if not final_attempt:
             raise
         audio = None
-    if audio is None and wait_audio and not final_attempt:
+    if expects_audio and audio is None and wait_audio and not final_attempt:
         return False
 
     with TemporaryDirectory(prefix="ats-fusion-") as tmp:
@@ -153,11 +171,13 @@ async def process(client, store, event, ids, digest, wait_audio, final_attempt):
             or {t.track_index: t.timeline_offset_sec for t in audio.tracks} != expected
         ):
             raise ValueError("invalid_audio_binding")
-        video, extent, incomplete = await videos(event, manifest, store, directory, final_attempt)
+        video, extent, incomplete, hashes = await videos(event, manifest, store, directory, final_attempt)
     if not video and not audio:
         raise ValueError("no_measurements")
     verified = await current(event, manifest)
     report = await asyncio.to_thread(assemble, manifest, digest, audio, video, extent, incomplete)
+    if hashes and report["summary"]["synchronization"] == "synchronized":
+        report["module_quality"]["playback"] = playback.bind(verified["media_state"], digest, hashes)
     await notifications.finalize_report(*ids, report, expected_digest=digest, expected_media=verified["media_state"])
     return True
 

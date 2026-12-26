@@ -91,7 +91,7 @@ RUN echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/99-network-resilience \
 # فقط کتابخانه‌های سیستمی «زمان اجرا»: موتور OCR (Tesseract) + داده‌ی زبان فارسی
 # برای رزومه‌های اسکن‌شده (app/core/text_extraction.py). انگلیسی پیش‌فرض نصب است.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-fas \
+    && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-fas ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
 # اجرای برنامه با کاربر غیر root (کمترین سطح دسترسی)

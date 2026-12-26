@@ -1,10 +1,14 @@
 """مجوز اتاق و رضایت در مسیر واقعی API با دیتابیس موقت تست."""
 
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
+from livekit import api
 
 from app.core.config import settings
+from app.interview_media.provider import LiveKitProvider
 from app.schemas.interview_rooms import CONSENT_VERSION
 from tests.integration.conftest import auth_headers
 
@@ -50,6 +54,46 @@ async def test_room_scope_and_candidate_only_consent(client, make_application, m
     assert revoked.status_code == 200
     assert revoked.json()["consent_status"] == "withdrawn"
     assert (await client.post(f"{path}/consent", headers=auth_headers(candidate), json=payload)).status_code == 409
+
+
+async def test_screen_publication_only_for_bound_room_members(
+    client, make_application, make_user, make_tenant, enabled_video, monkeypatch
+):
+    create_room = AsyncMock(return_value=SimpleNamespace(sid="synthetic-room"))
+    monkeypatch.setattr(LiveKitProvider, "create_room", create_room)
+    monkeypatch.setattr("app.routers.interview_rooms.notify", AsyncMock())
+    application, candidate, _ = await make_application()
+    interviewer = await make_user(role="Interviewer")
+    manager = await make_user(role="HR_Manager")
+    other_org, _ = await make_tenant("Other interview organization")
+    outsider = await make_user(role="Interviewer", tenant=other_org)
+    response = await client.post(
+        "/api/v1/interviews/",
+        headers=auth_headers(manager),
+        json={
+            "application_id": str(application.id),
+            "interviewer_id": str(interviewer.id),
+            "scheduled_at": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(),
+        },
+    )
+    assert response.status_code == 201
+    path = f"/api/v1/interview-rooms/{response.json()['interview_id']}/join"
+    for denied in (manager, outsider, await make_user(role="Candidate"), await make_user(role="Interviewer")):
+        rejected = await client.post(path, headers=auth_headers(denied))
+        assert rejected.status_code == 404 and "token" not in rejected.json()
+    create_room.assert_not_awaited()
+    verifier = api.TokenVerifier(settings.INTERVIEW_LIVEKIT_API_KEY, settings.INTERVIEW_LIVEKIT_API_SECRET)
+    for member, role in ((candidate, "candidate"), (interviewer, "interviewer")):
+        joined = await client.post(path, headers=auth_headers(member))
+        assert joined.status_code == 200
+        body = joined.json()
+        claims = verifier.verify(body["token"])
+        assert claims.identity == f"{role}-{member.id.hex}"
+        assert claims.video.room == body["room_id"]
+        assert set(claims.video.can_publish_sources) == {"camera", "microphone", "screen_share"}
+        assert body["state"]["consent_status"] == "pending"
+        assert body["state"]["recording_status"] == "idle"
+    create_room.assert_awaited_once()
 
 
 async def test_interviewer_directory_is_manager_and_tenant_scoped(client, make_user, make_tenant, enabled_video):

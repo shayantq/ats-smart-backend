@@ -17,14 +17,16 @@ Google Meet/Zoom که خودش خارج از این سیستم ساخته)، ن�
 یک API واقعی ویدئوکنفرانس — که خارج از محدوده‌ی این تسک است.
 """
 
+import asyncio
 import uuid
 
+from app.interview_analytics.playback import deliver
 from app.interview_media.provider import video_configured
 from app.interview_media.rooms import close_room, initialize_room, room_link
 from datetime import date as date_type
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -238,6 +240,35 @@ async def get_interview_analytics(
     current_user: User = Depends(require_roles(*_INTERVIEW_VIEWER_ROLES)),
 ):
     response.headers.update(PRIVATE_HEADERS)
+    row = await _analytics_row(db, interview_id, current_user)
+    if row is None:
+        return AnalyticsState(interview_id=interview_id, status="unavailable")
+    return public_report(row[InterviewAnalytics], row)
+
+
+@router.head("/{interview_id}/analytics/playback/{index}", include_in_schema=False)
+@router.get("/{interview_id}/analytics/playback/{index}", tags=["Interviews"])
+async def interview_playback(
+    interview_id: uuid.UUID,
+    index: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles(*_INTERVIEW_VIEWER_ROLES)),
+):
+    row = await _analytics_row(db, interview_id, current_user)
+    if row is not None:
+        report = row[InterviewAnalytics]
+        view = public_report(report, row)
+        identity = request.headers.get("X-Recording-Identity")
+        for part in getattr(view, "playback_parts", []):
+            if part.index == index and part.identity == identity:
+                return await asyncio.to_thread(
+                    deliver, row, report, part.model_dump(), request.headers.get("range"), request.method == "HEAD"
+                )
+    raise HTTPException(404, "ضبط در دسترس نیست.", headers=PRIVATE_HEADERS)
+
+
+async def _analytics_row(db, interview_id, current_user):
     tenant = current_tenant_id()
     if tenant is None or tenant != current_user.tenant_id:
         raise HTTPException(403, "دسترسی مجاز نیست.", headers=PRIVATE_HEADERS)
@@ -246,7 +277,7 @@ async def get_interview_analytics(
     query = query.outerjoin(
         InterviewAnalytics,
         (InterviewAnalytics.interview_id == Interview.id) & (InterviewAnalytics.tenant_id == Interview.tenant_id),
-    ).add_columns(InterviewAnalytics)
+    ).add_columns(InterviewAnalytics, Interview.media_state)
     row = (await db.execute(query)).mappings().one_or_none()
     if row is None:
         raise HTTPException(404, "مصاحبه یافت نشد.", headers=PRIVATE_HEADERS)
@@ -255,8 +286,8 @@ async def get_interview_analytics(
         raise HTTPException(403, "دسترسی به گزارش مجاز نیست.", headers=PRIVATE_HEADERS)
     report = row[InterviewAnalytics]
     if restriction or report is None or report.created_at < row["consent_accepted_at"]:
-        return AnalyticsState(interview_id=interview_id, status="unavailable")
-    return public_report(report)
+        return None
+    return row
 
 
 @router.get("/{interview_id}/audio-analysis", response_model=InterviewAudioAnalysis, tags=["Interviews"])

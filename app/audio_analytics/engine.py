@@ -10,10 +10,52 @@ import wave
 
 import numpy as np
 
-from .contracts import VERSION, Manifest, Turn, quality_aware_speech, turn_intervals
+from .contracts import MAX_AUDIO_SECONDS, VERSION, Manifest, Turn, quality_aware_speech, turn_intervals
 from .features import FRAME, RATE, FeatureExtractor, PraatLibrosaFeatures, quality
 from .results import Result
 from app.media_pts import probe
+
+
+class WaveSlices:
+    """فقط پنجرهٔ مورد نیاز را از فایل موقت PCM به حافظه می‌آورد."""
+
+    def __init__(self, path, length):
+        self.path = path
+        self.length = length
+
+    def __len__(self):
+        return self.length
+
+    def __getitem__(self, span):
+        start, stop, step = span.indices(self.length)
+        if step != 1 or stop < start:
+            raise ValueError("invalid_decoded_range")
+        with wave.open(str(self.path)) as wav:
+            wav.setpos(start)
+            samples = np.frombuffer(wav.readframes(stop - start), dtype="<i2")
+        if len(samples) != stop - start:
+            raise ValueError("short_decoded_audio")
+        return samples.astype(np.float32) / 32768
+
+
+def speech_segments(audio, detect, options):
+    if not isinstance(audio, WaveSlices):
+        return detect(audio, vad_options=options)
+    segments = []
+    stride = 300 * RATE
+    for start in range(0, len(audio), stride):
+        stop = min(start + stride, len(audio))
+        left, right = max(0, start - RATE), min(len(audio), stop + RATE)
+        for item in detect(audio[left:right], vad_options=options):
+            begin = max(start, left + int(item["start"]))
+            end = min(stop, left + int(item["end"]))
+            if end <= begin:
+                continue
+            if segments and begin == segments[-1]["end"]:
+                segments[-1]["end"] = end
+            else:
+                segments.append({"start": begin, "end": end})
+    return segments
 
 
 def decode(source: Path, destination: Path, channel: int, denoise: bool = False):
@@ -40,7 +82,7 @@ def decode(source: Path, destination: Path, channel: int, denoise: bool = False)
             "-af",
             filters,
             "-t",
-            "1801",
+            str(MAX_AUDIO_SECONDS + 1),
             "-c:a",
             "pcm_s16le",
             str(destination),
@@ -53,8 +95,10 @@ def decode(source: Path, destination: Path, channel: int, denoise: bool = False)
     with wave.open(str(destination)) as wav:
         if wav.getframerate() != RATE or wav.getnchannels() != 1 or wav.getsampwidth() != 2:
             raise ValueError("invalid_decoded_format")
-        if not 0 < wav.getnframes() <= 1800 * RATE:
+        if not 0 < wav.getnframes() <= MAX_AUDIO_SECONDS * RATE:
             raise ValueError("duration_out_of_bounds")
+        if wav.getnframes() > 1800 * RATE:
+            return WaveSlices(destination, wav.getnframes())
         return np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2").astype(np.float32) / 32768
 
 
@@ -215,14 +259,14 @@ def analyze(
                 }
             )
         duration_by_role[track.role] += duration
-        if duration_by_role[track.role] > 1800:
+        if duration_by_role[track.role] > MAX_AUDIO_SECONDS:
             raise ValueError("duration_out_of_bounds")
         prepared = raw
         if spec.get("denoise", False) and track.role == "candidate":
             prepared = decode(source, source.parent / f"asr-{index}.wav", track.channel, True)
         timings["decode_sec"] += time.perf_counter() - tick
         tick = time.perf_counter()
-        segments = get_speech_timestamps(raw, vad_options=VadOptions(min_silence_duration_ms=200))
+        segments = speech_segments(raw, get_speech_timestamps, VadOptions(min_silence_duration_ms=200))
         mask = np.zeros(len(raw) // FRAME, dtype=bool)
         for segment in segments:
             first = (int(segment["start"]) + FRAME - 1) // FRAME
@@ -254,12 +298,17 @@ def analyze(
         tick = time.perf_counter()
         attempt_records = []
         previous_character_count = audit_characters
+        track_mode = "context_chunks" if isinstance(prepared, WaveSlices) else mode
         words, invalid_words, language = transcribe_words(
-            recognizer, prepared, mask, mode == "batched", spec.get("batch_size", 4), observer
+            recognizer if track_mode == "batched" else model,
+            prepared,
+            mask,
+            track_mode == "batched",
+            spec.get("batch_size", 4),
+            observer,
         )
         initial_invalid_words = invalid_words
-        track_mode = mode
-        if mode == "batched" and invalid_words > 0 and invalid_words >= len(words):
+        if track_mode == "batched" and invalid_words > 0 and invalid_words >= len(words):
             # وقتی دست‌کم نیمی از زمان‌ها نامعتبرند، یک بازخوانی مستقل با پنجرهٔ محدود انجام می‌شود.
             original_records, original_character_count = attempt_records, audit_characters
             attempt_records, audit_characters = [], previous_character_count

@@ -105,7 +105,7 @@ def close_room(interview: Interview) -> None:
 def snapshot(binding: RoomBinding) -> RoomState:
     interview = binding.interview
     media = interview.media_state or {}
-    tracks = (media.get("tracks") or {}).values()
+    tracks = media.get("composites") or (media.get("tracks") or {}).values()
     if has_consent(interview, binding.candidate_user_id):
         consent = "accepted"
     elif interview.consent_withdrawn_at:

@@ -97,6 +97,7 @@ class Settings(BaseSettings):
 
     # اتاق‌های مصاحبه و فضای ذخیره‌سازی خصوصی ضبط، با تنظیمات مستقل رزومه.
     INTERVIEW_VIDEO_ENABLED: bool = False
+    INTERVIEW_COMPOSITE_ENABLED: bool = True
     INTERVIEW_LIVEKIT_URL: str = ""
     INTERVIEW_LIVEKIT_PUBLIC_URL: str = ""
     INTERVIEW_LIVEKIT_API_KEY: str = ""
