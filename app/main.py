@@ -13,6 +13,7 @@ from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 
 from app.core.config import settings
+from app.core.linkedin_api import pool as linkedin_pool
 from app.core.crypto import validate_keys
 from app.core.limiter import limiter
 from app.core.metrics import setup_metrics
@@ -34,6 +35,8 @@ from app.routers import (
     pool_consent,
     interview_rooms,
     jobs,
+    linkedin,
+    sourcing,
     notifications,
     recommendations,
     ops,
@@ -56,7 +59,8 @@ async def lifespan(app: FastAPI):
     validate_keys()
     await check_redis_connection()
     try:
-        async with mention_dispatcher():
+        async with linkedin_pool() as linkedin_http, mention_dispatcher():
+            app.state.linkedin_http = linkedin_http
             yield
     finally:
         await close_redis_connection()
@@ -107,6 +111,8 @@ app.include_router(candidates.router, prefix=f"{settings.API_V1_PREFIX}/candidat
 app.include_router(candidate_crm.router, prefix=settings.API_V1_PREFIX)
 app.include_router(interviews.router, prefix=f"{settings.API_V1_PREFIX}/interviews")
 app.include_router(talent_pools.router, prefix=f"{settings.API_V1_PREFIX}/talent-pools")
+app.include_router(linkedin.router, prefix=f"{settings.API_V1_PREFIX}/integrations/linkedin")
+app.include_router(sourcing.router, prefix=settings.API_V1_PREFIX)
 app.include_router(pool_consent.router, prefix=f"{settings.API_V1_PREFIX}/pool-consent")
 app.include_router(recommendations.router, prefix=f"{settings.API_V1_PREFIX}/talent-recommendations")
 app.include_router(interview_rooms.router, prefix=f"{settings.API_V1_PREFIX}/interview-rooms")

@@ -75,12 +75,13 @@ export class ApiError extends Error {
   }
 }
 
-async function parseResponse<T>(response: Response): Promise<T> {
+async function parseResponse<T>(response: Response, allowImportConflict = false): Promise<T> {
   if (!response.ok) {
     let detail = `خطای سرور (کد ${response.status})`;
     try {
-      const body = (await response.json()) as { detail?: string };
-      if (body.detail) {
+      const body = await response.json();
+      if (allowImportConflict && response.status === 409 && body?.state === "conflict" && body.conflict) return body;
+      if (typeof body?.detail === "string") {
         detail = body.detail;
       }
     } catch {
@@ -97,16 +98,17 @@ async function parseResponse<T>(response: Response): Promise<T> {
 }
 
 interface ApiRequestOptions extends RequestInit {
+  allowImportConflict?: boolean;
   /** آیا هدر Authorization اضافه شود؟ پیش‌فرض: بله */
   auth?: boolean;
 }
 
 export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
-  const { auth = true, headers, ...rest } = options;
+  const { auth = true, headers, allowImportConflict, ...rest } = options;
 
   const send = () => {
     const finalHeaders: Record<string, string> = {
-      "Content-Type": "application/json",
+      ...(rest.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
       ...(headers as Record<string, string> | undefined),
     };
 
@@ -125,7 +127,7 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
     });
   };
 
-  return parseResponse<T>(await fetchWithSession(send, auth));
+  return parseResponse<T>(await fetchWithSession(send, auth), allowImportConflict);
 }
 
 /**

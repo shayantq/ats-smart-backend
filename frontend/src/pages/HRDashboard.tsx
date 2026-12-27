@@ -4,6 +4,7 @@ import KanbanBoard from "../components/KanbanBoard";
 import DossierBatchWorkspace from '../components/DossierBatchWorkspace';
 import TodayInterviewsPanel from "../components/interview/TodayInterviewsPanel";
 const AnalyticsDashboard = lazy(() => import("../components/analytics/AnalyticsDashboard"));
+const Sourcing = lazy(() => import("../components/sourcing/Sourcing"));
 import NotificationsPanel from "../components/notifications/NotificationsPanel";
 import JobCreateForm from "../components/jobs/JobCreateForm";
 import { useNotifications } from "../hooks/useNotifications";
@@ -12,17 +13,18 @@ import { fetchActiveJobs } from "../services/jobsApi";
 import { useAppSelector } from "../store/hooks";
 import type { Job } from "../types/job";
 
-type HRTab = "kanban" | "new_job" | "interviews" | "analytics" | "notifications" | "review";
+type HRTab = "kanban" | "new_job" | "interviews" | "analytics" | "notifications" | "review" | "sourcing";
 
 // ثبت آگهی فقط برای نقش‌های مدیریت آگهی (همان JOB_MANAGER_ROLES بک‌اند)؛ مصاحبه‌کننده این تب را نمی‌بیند
 const JOB_MANAGER_ROLES = ["Admin", "HR_Manager"];
 
 const TABS: { value: HRTab; label: string; managersOnly?: boolean }[] = [
   { value: "kanban", label: "بورد کانبان" },
+  { value: "sourcing", label: "جذب استعداد", managersOnly: true },
   { value: "review", label: "بررسی گروهی", managersOnly:true },
   { value: "new_job", label: "ثبت آگهی", managersOnly: true },
   { value: "interviews", label: "مصاحبه‌های امروز" },
-  { value: "analytics", label: "داشبورد تحلیلی" },
+  { value: "analytics", label: "داشبورد تحلیلی", managersOnly: true },
   { value: "notifications", label: "اعلان‌های فنی" },
 ];
 
@@ -33,6 +35,10 @@ export default function HRDashboard() {
   const queryClient = useQueryClient();
   const role = useAppSelector((state) => state.auth.user?.role);
   const canManageJobs = role !== undefined && JOB_MANAGER_ROLES.includes(role);
+  const viewer = useAppSelector(state => state.auth.user);
+  useEffect(() => {
+    if (canManageJobs && location.hash.startsWith("#sourcing-")) setActiveTab("sourcing");
+  }, [canManageJobs]);
   const visibleTabs = TABS.filter((tab) => !tab.managersOnly || canManageJobs);
 
   function handleJobCreated(job: Job) {
@@ -42,7 +48,9 @@ export default function HRDashboard() {
   }
 
   // آگهی‌های فعال برای منوی انتخاب آگهی؛ اولین آگهی به‌صورت پیش‌فرض انتخاب می‌شود
-  const { data: jobs = [], isLoading: isLoadingJobs } = useQuery({ queryKey: ["jobs", "active"], queryFn: fetchActiveJobs });
+  const { data: jobs = [], isLoading: isLoadingJobs } = useQuery({
+    queryKey: ["jobs", "active", viewer?.tenant_id, viewer?.id], queryFn: fetchActiveJobs,
+  });
   useEffect(() => {
     if (!activeJobId && jobs.length > 0) {
       setActiveJobId(jobs[0].job_id);
@@ -75,7 +83,7 @@ export default function HRDashboard() {
           بورد کانبان فرآیند استخدام، و دسترسی سریع به فرم‌های ارزیابی مصاحبه‌های امروز.
         </p>
 
-        <div className="mb-8 flex min-w-0 flex-col gap-2 sm:max-w-lg">
+        <div hidden={activeTab === "sourcing"} className={activeTab === "sourcing" ? "hidden" : "mb-8 flex min-w-0 flex-col gap-2 sm:max-w-lg"}>
           <label htmlFor="job-select" className="text-xs font-semibold text-slate-600 dark:text-slate-300">
             آگهی شغلی
           </label>
@@ -141,6 +149,9 @@ export default function HRDashboard() {
 
         <section role="tabpanel" id={`hr-panel-${activeTab}`} aria-labelledby={`hr-tab-${activeTab}`} tabIndex={0}>
         {activeTab === "kanban" && <KanbanBoard key={activeJobId} jobId={activeJobId} />}
+        {activeTab === "sourcing" && canManageJobs && <Suspense fallback={<p role="status">در حال بارگذاری…</p>}>
+          <Sourcing key={viewer?.tenant_id + "/" + viewer?.id} />
+        </Suspense>}
         {activeTab === "review" && canManageJobs && <DossierBatchWorkspace key={activeJobId} jobId={activeJobId}/>}
         {activeTab === "new_job" && canManageJobs && <JobCreateForm onCreated={handleJobCreated} />}
         {activeTab === "interviews" && <TodayInterviewsPanel />}

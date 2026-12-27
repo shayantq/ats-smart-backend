@@ -40,6 +40,21 @@ if [[ ! -f "${ENV_FILE:-.env}" ]]; then
     fail "فایل ${ENV_FILE:-.env} در ${PROJECT_DIR} وجود ندارد (بنگرید .env.example و README بخش استقرار)."
 fi
 
+# این فایل اختیاری فقط در سرویس API خوانده می‌شود. هیچ مقداری را وارد خروجی انتشار نکنید.
+if [[ -e secrets/linkedin.env || -L secrets/linkedin.env ]]; then
+    [[ -f secrets/linkedin.env && ! -L secrets/linkedin.env && -r secrets/linkedin.env && -O secrets/linkedin.env ]] \
+        || fail 'فایل تنظیمات لینکدین باید متعلق به کاربر انتشار و برای او خواندنی باشد.'
+    [[ "$(stat -c '%a' secrets/linkedin.env)" =~ ^(400|600)$ ]] \
+        || fail 'مجوز فایل secrets/linkedin.env را به ۶۰۰ تغییر دهید.'
+    awk '
+        /^[[:space:]]*(#|$)/ {next}
+        /^LINKEDIN_CLIENT_ID=[^[:space:]]+$/ {id++; next}
+        /^LINKEDIN_CLIENT_SECRET=[^[:space:]]+$/ {secret++; next}
+        {bad=1}
+        END {exit (bad || id!=1 || secret!=1)}
+    ' secrets/linkedin.env || fail 'فقط شناسه و راز برنامه را در فایل تنظیمات لینکدین قرار دهید.'
+fi
+
 # آماده‌سازی Kubernetes با حساب مدیریتی انجام می‌شود و CI فقط تنظیمات نهایی را می‌خواند.
 if [[ -f secrets/interview-media-requested ]]; then
     [[ -r secrets/interview-video.env && -s secrets/interview-ca.pem ]] \

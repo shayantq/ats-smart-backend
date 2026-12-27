@@ -11,6 +11,7 @@
 """
 
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy import select, update
@@ -53,6 +54,7 @@ async def upload_resume(
     file: UploadFile = File(..., description="فایل فیزیکی رزومه — فقط PDF یا DOCX"),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    source: Literal["portal", "referral", "job_board", "linkedin", "agency", "career_site"] | None = Form(None),
 ) -> ResumeUploadResponse:
     """
     ترتیب پردازش:
@@ -123,6 +125,8 @@ async def upload_resume(
         await db.flush()
 
         application = Application(
+            source=source or "portal",
+            source_metadata={"method": "resume_upload", "self_reported": source is not None},
             resume_id=resume.id,
             job_id=job.id,
             candidate_id=candidate.id,

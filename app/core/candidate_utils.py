@@ -45,7 +45,9 @@ async def get_or_create_candidate_profile(db: AsyncSession, user: User) -> Candi
         return candidate
 
     placeholder_name = user.email.split("@")[0]
-    candidate = Candidate(user_id=user.id, first_name=placeholder_name, last_name="")
+    candidate = Candidate(
+        user_id=user.id, first_name=placeholder_name, last_name="", source="portal", source_metadata={"method": "self"}
+    )
     db.add(candidate)
     # commit همین‌جا و فقط در صورت ساخت: مسیرهای فقط‌خواندنی (مثل GET /candidates/me) دیگر نیازی
     # به commit جداگانه ندارند — یافته‌ی تست بار: یک رفت‌وبرگشت اضافه به دیتابیس در هر درخواست

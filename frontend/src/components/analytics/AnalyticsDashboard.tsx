@@ -9,7 +9,9 @@
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useAppSelector } from "../../store/hooks";
 import ChartSkeleton from "./ChartSkeleton";
+import SourceReport from "./SourceReport";
 import RecruitmentFunnelChart from "./RecruitmentFunnelChart";
 import ApplicationsTrendChart from "./ApplicationsTrendChart";
 import { fetchApplicationsTrend, fetchRecruitmentFunnel } from "../../services/analyticsApi";
@@ -44,17 +46,22 @@ export default function AnalyticsDashboard({ jobId }: AnalyticsDashboardProps) {
   const [trendDays, setTrendDays] = useState<number>(30);
 
   const scopedJobId = scopeToJob && jobId ? jobId : undefined;
+  const viewer = useAppSelector(state => state.auth.user);
+  const allowed = viewer?.role === "Admin" || viewer?.role === "HR_Manager";
 
   const funnelQuery = useQuery({
-    queryKey: ["analytics", "funnel", scopedJobId ?? "all"],
+    queryKey: ["analytics", "funnel", viewer?.tenant_id, viewer?.id, scopedJobId ?? "all"],
+    enabled: allowed,
     queryFn: () => fetchRecruitmentFunnel({ jobId: scopedJobId }),
   });
 
   const trendQuery = useQuery({
-    queryKey: ["analytics", "trend", trendDays, scopedJobId ?? "all"],
+    queryKey: ["analytics", "trend", viewer?.tenant_id, viewer?.id, trendDays, scopedJobId ?? "all"],
+    enabled: allowed,
     queryFn: () => fetchApplicationsTrend({ days: trendDays, jobId: scopedJobId }),
   });
 
+  if (!allowed) return <p role="alert">گزارش برای مدیران منابع انسانی و مدیران سازمان است.</p>;
   return (
     <div className="flex flex-col gap-6">
       {jobId && (
@@ -65,11 +72,13 @@ export default function AnalyticsDashboard({ jobId }: AnalyticsDashboardProps) {
             onChange={(event) => setScopeToJob(event.target.checked)}
             className="h-3.5 w-3.5 rounded border-slate-500 dark:border-slate-500"
           />
-          فقط برای همین آگهی (Job ID بالای صفحه)
+          فقط برای آگهی انتخاب‌شده در بالای صفحه
         </label>
       )}
 
-      {/* روی صفحات کوچک زیر هم، از lg به بعد کنار هم — معیار پذیرش واکنش‌گرا بودن */}
+      <SourceReport jobId={scopedJobId} />
+      <h2 className="text-heading">روند کلی و مراحل استخدام</h2>
+      <p className="text-sm text-muted">این دو نمودار از فیلتر آگهی و بازه مستقل خود استفاده می‌کنند.</p>
       <div className="grid min-w-0 grid-cols-1 gap-x-10 gap-y-6 xl:grid-cols-2">
         <section className="editorial-panel">
           <div className="mb-3 flex items-start justify-between gap-2">

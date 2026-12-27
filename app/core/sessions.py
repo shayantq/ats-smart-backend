@@ -20,6 +20,7 @@ import json
 import logging
 import time
 import uuid
+from typing import Awaitable, cast
 from dataclasses import dataclass, field
 from functools import lru_cache
 
@@ -170,7 +171,7 @@ def detect_anomaly(
         reasons.append(f"ورود از کشوری که پیش‌تر از آن وارد نشده بودید ({geo.country or geo.country_code})")
 
     previous = next((entry for entry in history if entry.get("lat") is not None and entry.get("lon") is not None), None)
-    if geo.has_coordinates and previous is not None:
+    if geo.latitude is not None and geo.longitude is not None and previous is not None:
         distance = geoip.haversine_km(previous["lat"], previous["lon"], geo.latitude, geo.longitude)
         hours = max(now - float(previous["ts"]), 60.0) / 3600
         if distance > distance_km and distance / hours > speed_kmh:
@@ -295,7 +296,7 @@ async def rotate_refresh(*, session_id: str, jti: str, user_id: str) -> RefreshO
         for _ in range(_MAX_ROTATION_ATTEMPTS):
             async with client.pipeline(transaction=True) as pipe:
                 await pipe.watch(key)
-                data = await pipe.hgetall(key)
+                data = await cast(Awaitable[dict[str, str]], pipe.hgetall(key))
                 blacklisted = bool(await pipe.exists(_revoked_key(jti)))
                 now = time.time()
                 if not data or data.get("user_id") != user_id:
@@ -345,7 +346,7 @@ async def revoke_session(session_id: str, *, user_id: str | None = None) -> bool
     client = get_redis_client()
     key = _session_key(session_id)
     try:
-        data = await client.hgetall(key)
+        data = await cast(Awaitable[dict[str, str]], client.hgetall(key))
         if not data or (user_id is not None and data.get("user_id") != user_id):
             return False
         remaining = max(int(float(data.get("expires_at") or 0) - time.time()), 1)
@@ -391,6 +392,16 @@ async def list_sessions(user_id: str) -> list[dict]:
             row["last_active_at"] = str(max(float(last_active), float(row.get("last_active_at") or 0)))
             sessions.append(row)
     return sessions
+
+
+async def session_belongs_to(session_id: str, user_id: uuid.UUID, tenant_id: uuid.UUID) -> bool:
+    """بررسی مالک نشست برای بازگشت از سرویس خارجی، بدون تمدید اعتبار آن."""
+    try:
+        values = get_redis_client().hmget(_session_key(session_id), ["user_id", "tenant_id", "expires_at"])
+        owner, tenant, expires = await cast(Awaitable[list[str | None]], values)
+        return owner == str(user_id) and tenant == str(tenant_id) and float(expires or 0) > time.time()
+    except RedisError:
+        raise SessionStoreUnavailable from None
 
 
 async def touch_session(session_id: str) -> bool:

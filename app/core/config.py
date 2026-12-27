@@ -5,7 +5,7 @@
 
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.model_inference.resume_normalization import ICON_FONTS
@@ -80,6 +80,19 @@ class Settings(BaseSettings):
 
     # دامنه‌ی رسمی فرانت‌اند که اجازه‌ی صحبت با این API را دارد (برای CORS)
     FRONTEND_ORIGIN: str = "http://localhost:5173"
+    LINKEDIN_CLIENT_ID: str = ""
+    SOURCING_PHONE_REGION: str = Field(default="IR", pattern="^[A-Z]{2}$")
+    LINKEDIN_CLIENT_SECRET: SecretStr = SecretStr("")
+    LINKEDIN_REDIRECT_URI: str = ""
+    LINKEDIN_HTTP_TIMEOUT: float = Field(default=8, gt=0, le=60)
+    LINKEDIN_CONNECT_TIMEOUT: float = Field(default=3, gt=0, le=30)
+    LINKEDIN_POOL_SIZE: int = Field(default=16, ge=1, le=256)
+    LINKEDIN_MAX_RETRIES: int = Field(default=2, ge=0, le=5)
+    LINKEDIN_BACKOFF_SECONDS: float = Field(default=0.5, gt=0, le=10)
+    LINKEDIN_RETRY_WAIT_LIMIT: float = Field(default=5, ge=0, le=30)
+    LINKEDIN_MEMBER_RPM: int = Field(default=15, ge=1)
+    LINKEDIN_TENANT_RPM: int = Field(default=60, ge=1)
+    LINKEDIN_APP_RPM: int = Field(default=300, ge=1)
 
     # ---- ذخیره‌سازی فایل رزومه (Resume Storage) ----
     # "local": ذخیره روی دیسک سرور (پیش‌فرض توسعه) — "s3": هر Object Storage سازگار با S3

@@ -36,8 +36,11 @@ services:
         required: false
       - path: secrets/pii.env
         required: true
+      - path: secrets/linkedin.env
+        required: false
     environment:
       ENVIRONMENT: production
+      LINKEDIN_REDIRECT_URI: https://smart-ats-prod.ir/api/v1/integrations/linkedin/callback/
       # درخواست‌ها فقط از Nginx داخلی می‌رسند (پورت بک‌اند بیرون باز نیست)، پس
       # هدر X-Forwarded-For قابل اعتماد است — Rate Limit روی IP واقعی کاربر اعمال می‌شود
       FORWARDED_ALLOW_IPS: "*"

@@ -1,6 +1,8 @@
 # فقط چیزهایی که Dockerfile بک‌اند واقعاً لازم دارد وارد context بیلد می‌شوند —
 # مخصوصاً .env (رازها) هرگز نباید داخل یک ایمیج قرار بگیرد.
 .env
+secrets
+backup/secrets
 .env.*
 !.env.example
 

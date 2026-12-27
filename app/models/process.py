@@ -32,6 +32,8 @@ class Application(TenantMixin, Base):
     """
 
     __tablename__ = "applications"
+    source: Mapped[str] = mapped_column(String(32), server_default="unknown")
+    source_metadata: Mapped[dict] = mapped_column(JSONB, server_default="{}")
     __table_args__ = (UniqueConstraint("tenant_id", "candidate_id", "id", name="uq_application_candidate_scope"),)
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)

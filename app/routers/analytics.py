@@ -25,6 +25,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import require_roles
+from app.core import source_analytics
+from app.routers.talent_pools import DB, Manager
 from app.core.state_machine import FUNNEL_STAGES
 from app.db.session import get_db
 from app.models import Application, Job, StatusHistory
@@ -43,6 +45,22 @@ router = APIRouter()
 ANALYTICS_ROLES = ("Admin", "HR_Manager")
 
 _DEFAULT_TREND_DAYS = 30
+
+
+@router.get("/sources")
+async def recruitment_sources(
+    db: DB,
+    actor: Manager,
+    start: date | None = None,
+    end: date | None = None,
+    source: source_analytics.Channel | None = None,
+    job_id: uuid.UUID | None = None,
+    pool_id: uuid.UUID | None = None,
+    metric: str | None = None,
+    offset: int = Query(0, ge=0, le=2147483647),
+):
+    """عملکرد منابع جذب با تاریخ شروع و پایان فراگیر بر مبنای UTC."""
+    return await source_analytics.report(db, actor, start, end, source, job_id, pool_id, metric, offset)
 
 
 async def _ensure_job_exists(db: AsyncSession, job_id: uuid.UUID) -> None:
@@ -103,7 +121,7 @@ async def get_recruitment_funnel(
     query = query.group_by(StatusHistory.new_status)
 
     result = await db.execute(query)
-    counts_by_stage: dict[str, int] = dict(result.all())
+    counts_by_stage: dict[str, int] = {row[0]: row[1] for row in result.all()}
 
     stages = [FunnelStageCount(stage=stage, count=counts_by_stage.get(stage, 0)) for stage in FUNNEL_STAGES]
 
@@ -168,7 +186,7 @@ async def get_applications_trend(
         query = query.where(Application.job_id == job_id)
 
     result = await db.execute(query)
-    counts_by_day: dict[date, int] = {row.day_bucket.date(): row.count for row in result.all()}
+    counts_by_day: dict[date, int] = {row[0].date(): row[1] for row in result.all()}
 
     series = [
         DailyApplicationCount(date=day, count=counts_by_day.get(day, 0))

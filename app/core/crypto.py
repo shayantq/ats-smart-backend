@@ -147,7 +147,8 @@ class EncryptedJSON(TypeDecorator):
         return None if value is None else encrypt_text(json.dumps(value, ensure_ascii=False))
 
     def process_result_value(self, value: str | None, dialect) -> Any:
-        return None if value is None else json.loads(_decrypt_stored(value))
+        decoded = _decrypt_stored(value)
+        return None if decoded is None else json.loads(decoded)
 
 
 # ---------------------------------------------------------------------------
@@ -196,12 +197,58 @@ async def _reencrypt(*, only_legacy: bool, batch_size: int = 200) -> dict[str, i
                     for row in rows:
                         for field_name in fields:
                             flag_modified(row, field_name)
-                        if model is Resume:
+                        if isinstance(row, Resume):
                             row.search_tokens = blind_index_tokens(row.raw_text)
                     await db.commit()
                     counts[name] += len(rows)
                     last_id = rows[-1].id
+            if not only_legacy:
+                counts["linkedin_connections"] = await _rotate_linkedin(db, batch_size)
+                counts["sourcing_imports"] = await _rotate_private(db, batch_size, "sourcing_imports", "payload")
+                counts["sourced_candidates"] = await _rotate_private(db, batch_size, "sourced_candidates", "profile")
+                counts["candidate_reviews"] = await _rotate_private(db, batch_size, "candidate_reviews", "incoming")
     return counts
+
+
+async def _rotate_linkedin(db, batch_size: int) -> int:
+    """چرخش اعتبارنامه‌ها در دسته‌های قفل‌شده تا قطع اتصال یا تمدید هم‌زمان بازنویسی نشود."""
+    return await _rotate_private(db, batch_size, "linkedin_connections", "credentials")
+
+
+async def _rotate_private(db, batch_size: int, table: str, column: str) -> int:
+    from sqlalchemy import text
+
+    if (table, column) not in {
+        ("linkedin_connections", "credentials"),
+        ("sourcing_imports", "payload"),
+        ("sourced_candidates", "profile"),
+        ("candidate_reviews", "incoming"),
+    }:
+        raise ValueError("invalid_rotation_target")
+    pk = "import_id" if table == "candidate_reviews" else "id"
+
+    last_id = None
+    total = 0
+    while True:
+        rows = (
+            await db.execute(
+                text(
+                    f"""SELECT {pk} AS id,{column} AS credentials FROM {table}
+                    WHERE {column} IS NOT NULL AND (CAST(:after AS uuid) IS NULL OR {pk}>:after)
+                    ORDER BY {pk} LIMIT :size FOR UPDATE"""
+                ),
+                {"after": last_id, "size": batch_size},
+            )
+        ).all()
+        if not rows:
+            return total
+        await db.execute(
+            text(f"UPDATE {table} SET {column}=:value WHERE {pk}=:id"),
+            [{"id": row.id, "value": encrypt_text(decrypt_text(row.credentials))} for row in rows],
+        )
+        await db.commit()
+        last_id = rows[-1].id
+        total += len(rows)
 
 
 if __name__ == "__main__":

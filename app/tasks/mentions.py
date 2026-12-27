@@ -73,9 +73,11 @@ async def relay(dispatch=dispatch_once):
 @asynccontextmanager
 async def mention_dispatcher():
     from app.tasks.consent import dispatch_consents
+    from app.tasks.linkedin_import import dispatch_imports
     from app.tasks.recommendations import dispatch_recommendations
 
-    tasks = [asyncio.create_task(relay(fn)) for fn in (dispatch_once, dispatch_recommendations, dispatch_consents)]
+    handlers = (dispatch_once, dispatch_recommendations, dispatch_consents, dispatch_imports)
+    tasks = [asyncio.create_task(relay(fn)) for fn in handlers]
     try:
         yield
     finally:

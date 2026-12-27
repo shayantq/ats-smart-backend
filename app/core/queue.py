@@ -81,6 +81,7 @@ _POLICY_BY_MODULE = {
     "app.tasks.consent": _NOTIFICATION_POLICY,
     "app.tasks.recommendations": _NOTIFICATION_POLICY,
     "app.tasks.resume_processing": _RESUME_POLICY,
+    "app.tasks.linkedin_import": _RESUME_POLICY,
     "app.tasks.genai": _GENAI_POLICY,
 }
 

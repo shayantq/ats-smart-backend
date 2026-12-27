@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import Optional
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text, UniqueConstraint, func
-from sqlalchemy.dialects.postgresql import ARRAY, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.crypto import EncryptedText
@@ -61,6 +61,8 @@ class Candidate(Base):
     """جدول کارجویان: اطلاعات اختصاصی افرادی که به دنبال شغل هستند."""
 
     __tablename__ = "candidates"
+    source: Mapped[str] = mapped_column(String(32), server_default="unknown")
+    source_metadata: Mapped[dict] = mapped_column(JSONB, server_default="{}")
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), unique=True, nullable=False)
