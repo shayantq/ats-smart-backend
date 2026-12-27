@@ -120,7 +120,8 @@ async def test_worker_preflight(context, monkeypatch, caplog, case):
         assert metrics["method"] == "estimate"
         if case == "encode_failure":
             assert metrics["exact_count_failed"] == 1
-            assert caplog.messages == ["RuntimeError"]
+            warnings = [r.getMessage() for r in caplog.records if r.name == "app.model_inference.budget"]
+            assert warnings == ["RuntimeError"]
             assert source_text not in caplog.text
             assert "tokenizer_sha256" not in metrics
         else:

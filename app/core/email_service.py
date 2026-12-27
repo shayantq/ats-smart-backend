@@ -68,4 +68,4 @@ def send_email(
             server.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD)
         server.sendmail(settings.SMTP_FROM_EMAIL, [to_email], message.as_string())
 
-    logger.info("ایمیل با موفقیت ارسال شد | to=%s | subject=%s | ضمیمه=%d", to_email, subject, len(attachments or []))
+    logger.info("ایمیل به سرویس ارسال تحویل شد | ضمیمه=%d", len(attachments or []))

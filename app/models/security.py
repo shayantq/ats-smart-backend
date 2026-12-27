@@ -8,7 +8,7 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Index, Integer, String, Text, func, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -43,6 +43,18 @@ class Notification(Base):
     """جدول اعلان‌ها: پیام‌های درون‌برنامه‌ای ارسالی به کاربران."""
 
     __tablename__ = "notifications"
+    __table_args__ = (
+        Index("uq_notification_mention", "mention_id", unique=True, postgresql_where=text("mention_id IS NOT NULL")),
+        Index(
+            "uq_recommendation_notice",
+            "recommendation_id",
+            "user_id",
+            unique=True,
+            postgresql_where=text("recommendation_id IS NOT NULL"),
+        ),
+    )
+    mention_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("candidate_note_mentions.id", ondelete="CASCADE"))
+    recommendation_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("talent_recommendations.id"))
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
@@ -72,9 +84,21 @@ class Audit(Base):
     """جدول ردپای اقدامات (Audit): ثبت دقیق رفتارهای کاربران برای مسائل امنیتی."""
 
     __tablename__ = "audit"
+    __table_args__ = (
+        Index("ix_audit_crm", "tenant_id", "resource_id", "timestamp", postgresql_where=text("tenant_id IS NOT NULL")),
+    )
+
+    tenant_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("companies.id"))
+    resource_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    operation_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), server_default=text("nullif(current_setting('app.crm_operation_id', true), '')::uuid")
+    )
+    operation_kind: Mapped[str | None] = mapped_column(
+        String(20), server_default=text("nullif(current_setting('app.crm_operation_kind', true), '')")
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
     action: Mapped[str] = mapped_column(String(100), nullable=False)  # e.g. DELETE_JOB, UPDATE_PASSWORD
     ip_address: Mapped[str] = mapped_column(String(45), nullable=True)
     timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

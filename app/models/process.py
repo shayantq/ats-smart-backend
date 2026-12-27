@@ -32,6 +32,7 @@ class Application(TenantMixin, Base):
     """
 
     __tablename__ = "applications"
+    __table_args__ = (UniqueConstraint("tenant_id", "candidate_id", "id", name="uq_application_candidate_scope"),)
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     job_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("jobs.id"), nullable=False)
@@ -112,7 +113,7 @@ class Resume(TenantMixin, Base):
     candidate_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("candidates.id"), nullable=False)
     file_url: Mapped[str] = mapped_column(String(500), nullable=False)
     # متن خام رزومه — رمزشده در دیتابیس (app/core/crypto.py)، در برنامه خودکار باز می‌شود
-    raw_text: Mapped[str] = mapped_column(EncryptedText, nullable=True)
+    raw_text: Mapped[str | None] = mapped_column(EncryptedText, nullable=True)
     # ایندکس کور جستجوی متن رزومه: HMAC هر کلمه‌ی raw_text (با تغییر raw_text خودکار ساخته می‌شود —
     # بنگرید listener پایین همین فایل)؛ ایندکس GIN ix_resumes_search_tokens_gin
     search_tokens: Mapped[Optional[list[str]]] = mapped_column(ARRAY(Text), nullable=True)

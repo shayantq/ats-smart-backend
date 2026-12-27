@@ -16,11 +16,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import get_current_user, require_roles
 from app.core.pagination import CursorParams, cursor_params, paginate_by_cursor
-from app.core.state_machine import ApplicationStatus, is_transition_allowed
+from app.core.state_machine import ApplicationStatus
 from app.core.status_notifier import trigger_status_change_email
 from app.db.session import get_db
 from app.tasks.resume_model import public_state
-from app.models import Application, Candidate, Resume, StatusHistory, User
+from app.core.application_transition import record_transition
+from app.models import Application, Candidate, Resume, User
 from app.core.document_preview import PreviewError, render_document_page
 from fastapi import Response
 from app.schemas.applications import (
@@ -231,7 +232,12 @@ async def update_application_status(
        به‌صورت fire-and-forget صدا زده می‌شود تا در صورت لزوم، ایمیل متناظر
        وضعیت جدید (مثلاً پیشنهاد همکاری برای Offer) به صف Redis اضافه شود.
     """
-    result = await db.execute(select(Application).where(Application.id == application_id))
+    result = await db.execute(
+        select(Application)
+        .where(Application.id == application_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     application = result.scalar_one_or_none()
 
     if application is None:
@@ -251,26 +257,9 @@ async def update_application_status(
             detail="Business Logic Violation",
         )
 
-    # قدم ۲: قانون ضدپرش (Anti-Skipping Rule) — هسته‌ی ماشین وضعیت صلب
-    if not is_transition_allowed(requested_current, requested_new):
-        await db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Business Logic Violation",
-        )
-
+    # بررسی ماشین وضعیت و ثبت تاریخچه برای هر دو مسیر تغییر وضعیت مشترک است.
     previous_status = application.current_status
-    application.current_status = requested_new
-    db.add(application)
-
-    # ثبت لاگ تغییر وضعیت در StatusHistory بلافاصله پس از یک جابه‌جایی مجاز
-    history_entry = StatusHistory(
-        application_id=application.id,
-        old_status=previous_status,
-        new_status=requested_new,
-        changed_by=current_user.id,
-    )
-    db.add(history_entry)
+    await record_transition(db, application, current_user.id, requested_new)
 
     await db.commit()
     await db.refresh(application)

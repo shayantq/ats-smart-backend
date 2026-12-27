@@ -34,10 +34,11 @@ from app.core.search_query import (
     resume_experience_years_expression,
     resume_has_skill_condition,
 )
-from app.core.state_machine import ApplicationStatus, is_transition_allowed
+from app.core.state_machine import ApplicationStatus
 from app.db.session import get_db
 from app.tasks.resume_model import public_state
-from app.models import Application, Candidate, Company, Job, Resume, StatusHistory, User
+from app.core.application_transition import record_transition
+from app.models import Application, Candidate, Company, Job, Resume, User
 from app.schemas.candidate_search import CandidateSearchItem, CandidateSearchResponse
 from app.schemas.candidates import (
     AccountDeletionResponse,
@@ -73,7 +74,7 @@ async def get_my_profile(
     candidate = await get_or_create_candidate_profile(db, current_user)
 
     return CandidateProfileResponse(
-        id=candidate.id,
+        candidate_id=candidate.id,
         email=current_user.email,
         first_name=candidate.first_name,
         last_name=candidate.last_name,
@@ -107,7 +108,7 @@ async def update_my_profile(
     await db.refresh(candidate)
 
     return CandidateProfileResponse(
-        id=candidate.id,
+        candidate_id=candidate.id,
         email=current_user.email,
         first_name=candidate.first_name,
         last_name=candidate.last_name,
@@ -290,7 +291,10 @@ async def respond_to_offer(
     candidate = await get_or_create_candidate_profile(db, current_user)
 
     result = await db.execute(
-        select(Application).where(
+        select(Application)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+        .where(
             Application.id == application_id,
             Application.candidate_id == candidate.id,
         )
@@ -308,24 +312,7 @@ async def respond_to_offer(
 
     new_status = ApplicationStatus.ACCEPTED.value if payload.decision == "accept" else ApplicationStatus.REJECTED.value
 
-    # بررسی دفاعی: طبق ماشین وضعیت، از Offer فقط Accepted/Rejected مجازند —
-    # این شرط عملاً همیشه True است، ولی برای هم‌خوانی با گاردریل مرکزی نگه داشته شده.
-    if not is_transition_allowed(application.current_status, new_status):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Business Logic Violation")
-
-    previous_status = application.current_status
-    application.current_status = new_status
-    db.add(application)
-
-    history_entry = StatusHistory(
-        application_id=application.id,
-        # کارجو عضو سازمان نیست (Context بدون tenant)؛ سازمانِ تاریخچه همان سازمانِ درخواست است
-        tenant_id=application.tenant_id,
-        old_status=previous_status,
-        new_status=new_status,
-        changed_by=current_user.id,
-    )
-    db.add(history_entry)
+    await record_transition(db, application, current_user.id, new_status)
 
     await db.commit()
 
@@ -398,7 +385,7 @@ async def search_candidates(
     primary key و ذاتاً ایندکس‌شده است) انجام می‌شود — ترتیب نمایش معنای
     زمانی ندارد ولی پایدار و بدون گم/تکرارشدن رکورد است.
     """
-    text_condition = resume_blind_index_condition(q, Resume.search_tokens)
+    text_condition = resume_blind_index_condition(q, Resume.search_tokens.expression)
 
     best_ai_score_subquery = (
         select(func.max(Application.score_ai))
@@ -407,7 +394,7 @@ async def search_candidates(
         .scalar_subquery()
     )
     best_experience_subquery = (
-        select(func.max(resume_experience_years_expression(Resume.skill_analysis)))
+        select(func.max(resume_experience_years_expression(Resume.skill_analysis.expression)))
         .where(Resume.candidate_id == Candidate.id)
         .correlate(Candidate)
         .scalar_subquery()
@@ -441,7 +428,7 @@ async def search_candidates(
         query = query.where(
             select(Resume.id)
             .where(Resume.candidate_id == Candidate.id)
-            .where(resume_experience_years_expression(Resume.skill_analysis) >= min_experience_years)
+            .where(resume_experience_years_expression(Resume.skill_analysis.expression) >= min_experience_years)
             .exists()
         )
 
@@ -463,7 +450,7 @@ async def search_candidates(
             query = query.where(
                 select(Resume.id)
                 .where(Resume.candidate_id == Candidate.id)
-                .where(resume_has_skill_condition(Resume.skill_analysis, skill_name))
+                .where(resume_has_skill_condition(Resume.skill_analysis.expression, skill_name))
                 .exists()
             )
 
@@ -478,7 +465,7 @@ async def search_candidates(
 
     items = [
         CandidateSearchItem(
-            id=row.id,
+            candidate_id=row.id,
             email=row.email,
             first_name=row.first_name,
             last_name=row.last_name,

@@ -1,4 +1,13 @@
 from app.models.base import Base
+from app.models.recommendations import TalentRecommendation, TalentThreshold
+from app.models.talent import (
+    CandidateNote,
+    CandidateNoteMention,
+    CandidateTag,
+    CandidateTagLink,
+    TalentPool,
+    TalentPoolMember,
+)
 from app.models.interview_analytics import InterviewAnalytics
 from app.models.core import Candidate, Company, Job, User
 from app.models.genai import InterviewQuestion, InterviewQuestionSet
@@ -15,6 +24,14 @@ from app.models.security import (
 
 __all__ = [
     "Base",
+    "TalentPool",
+    "TalentRecommendation",
+    "TalentThreshold",
+    "TalentPoolMember",
+    "CandidateNote",
+    "CandidateNoteMention",
+    "CandidateTag",
+    "CandidateTagLink",
     "DossierReviewHead",
     "DossierReviewEvent",
     "DossierAnalysisVersion",

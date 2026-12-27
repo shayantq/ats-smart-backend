@@ -77,6 +77,9 @@ _DEFAULT_POLICY = QueuePolicy(QUEUE_DEFAULT, job_timeout=180, retry=Retry(max=2,
 
 _POLICY_BY_MODULE = {
     "app.tasks.notifications": _NOTIFICATION_POLICY,
+    "app.tasks.mentions": _NOTIFICATION_POLICY,
+    "app.tasks.consent": _NOTIFICATION_POLICY,
+    "app.tasks.recommendations": _NOTIFICATION_POLICY,
     "app.tasks.resume_processing": _RESUME_POLICY,
     "app.tasks.genai": _GENAI_POLICY,
 }

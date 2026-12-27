@@ -6,7 +6,7 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
@@ -24,18 +24,24 @@ from app.routers import (
     applications,
     auth,
     candidates,
+    candidate_crm,
     dossier_review,
     genai,
     health,
     internal,
     interviews,
+    talent_pools,
+    pool_consent,
     interview_rooms,
     jobs,
     notifications,
+    recommendations,
     ops,
     resumes,
     tenants,
 )
+
+from app.tasks.mentions import mention_dispatcher
 
 logging.basicConfig(level=logging.INFO)
 
@@ -49,8 +55,11 @@ async def lifespan(app: FastAPI):
     # خطای دیرهنگام روی اولین درخواست) — app/core/crypto.py
     validate_keys()
     await check_redis_connection()
-    yield
-    await close_redis_connection()
+    try:
+        async with mention_dispatcher():
+            yield
+    finally:
+        await close_redis_connection()
 
 
 app = FastAPI(
@@ -70,7 +79,15 @@ app.add_middleware(
 )
 
 app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+
+def handle_rate_limit(request: Request, exc: Exception):
+    if not isinstance(exc, RateLimitExceeded):
+        raise exc
+    return _rate_limit_exceeded_handler(request, exc)
+
+
+app.add_exception_handler(RateLimitExceeded, handle_rate_limit)
 app.add_middleware(SlowAPIMiddleware)
 
 # چندمستاجری: سازمان کاربر از توکن JWT استخراج و روی Context درخواست قرار می‌گیرد؛ هر تراکنش
@@ -87,7 +104,11 @@ app.include_router(applications.router, prefix=f"{settings.API_V1_PREFIX}/applic
 app.include_router(dossier_review.router, prefix=f"{settings.API_V1_PREFIX}/dossiers")
 app.include_router(resumes.router, prefix=f"{settings.API_V1_PREFIX}/resumes")
 app.include_router(candidates.router, prefix=f"{settings.API_V1_PREFIX}/candidates")
+app.include_router(candidate_crm.router, prefix=settings.API_V1_PREFIX)
 app.include_router(interviews.router, prefix=f"{settings.API_V1_PREFIX}/interviews")
+app.include_router(talent_pools.router, prefix=f"{settings.API_V1_PREFIX}/talent-pools")
+app.include_router(pool_consent.router, prefix=f"{settings.API_V1_PREFIX}/pool-consent")
+app.include_router(recommendations.router, prefix=f"{settings.API_V1_PREFIX}/talent-recommendations")
 app.include_router(interview_rooms.router, prefix=f"{settings.API_V1_PREFIX}/interview-rooms")
 app.include_router(analytics.router, prefix=f"{settings.API_V1_PREFIX}/analytics")
 app.include_router(notifications.router, prefix=f"{settings.API_V1_PREFIX}/notifications")

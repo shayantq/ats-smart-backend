@@ -25,7 +25,8 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from sqlalchemy import select, delete
+from fastapi import HTTPException
+from sqlalchemy import select, delete, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.cache import delete_cached
@@ -72,10 +73,11 @@ async def anonymize_candidate_account(db: AsyncSession, user: User) -> Anonymiza
     # کار سطح پلتفرم روی داده‌ی خود کاربر (هویتش با توکن تأیید شده): رزومه‌ها و درخواست‌های کارجو در چند سازمان
     # پخش‌اند، پس پالیسی‌های RLS «یک سازمان» برای این عملیات صریحاً کنار گذاشته می‌شوند
     async with system_scope(db):
-        candidate = (await db.execute(select(Candidate).where(Candidate.user_id == user.id))).scalar_one_or_none()
+        candidate = await db.scalar(select(Candidate).where(Candidate.user_id == user.id).with_for_update())
         file_urls: list[str] = []
         resumes: list[Resume] = []
         if candidate is not None:
+            await close_account_memberships(db, candidate.id)
             resumes = list(
                 (
                     await db.execute(
@@ -133,6 +135,8 @@ async def anonymize_candidate_account(db: AsyncSession, user: User) -> Anonymiza
             candidate.skills = None
 
         db_user = await db.get(User, user.id)
+        if db_user is None:
+            raise HTTPException(404, "حساب کارجو پیدا نشد.")
         db_user.email = f"deleted-{uuid.uuid4().hex}@{ANONYMIZED_EMAIL_DOMAIN}"
         db_user.password_hash = await hash_password_async(secrets.token_urlsafe(32))
         db_user.is_active = False
@@ -158,3 +162,43 @@ async def anonymize_candidate_account(db: AsyncSession, user: User) -> Anonymiza
 
     logger.info("حساب کارجو ناشناس شد | user=%s | resumes=%d | files=%d", user_id, len(resumes), files_deleted)
     return AnonymizationResult(resumes_cleared=len(resumes), files_deleted=files_deleted)
+
+
+async def close_account_memberships(db: AsyncSession, candidate_id: uuid.UUID) -> None:
+    """فقط برای درخواست حذف حساب خود کارجو در تراکنش سراسری جاری."""
+    params = {"candidate": candidate_id}
+    held = await db.scalar(
+        text(
+            """
+        SELECT bool_or(legal_hold OR independent_basis) FROM (
+            SELECT w.legal_hold,w.independent_basis FROM talent_pool_members m
+            JOIN pool_consent_work w ON (w.tenant_id,w.member_id)=(m.tenant_id,m.id)
+            WHERE m.candidate_id=:candidate ORDER BY m.id FOR UPDATE OF m,w
+        ) locked
+        """
+        ),
+        params,
+    )
+    if held:
+        raise HTTPException(409, "حذف حساب نیاز به بررسی محدودیت نگهداری اطلاعات دارد.")
+    await db.execute(
+        text(
+            """
+        WITH revoked AS (
+            UPDATE talent_pool_members SET consent_state='withdrawn'
+            WHERE candidate_id=:candidate AND consent_state IN ('pending','granted','expiring')
+            RETURNING tenant_id,id
+        ), scheduled AS (
+            UPDATE pool_consent_work w SET lease=NULL,token_hash=NULL,exit_hash=NULL,
+                address_hash=NULL,exit_address=NULL,offer=NULL,due_at=now(),erase_after=now(),
+                exclusive_resume=NULL
+            FROM revoked r WHERE (w.tenant_id,w.member_id)=(r.tenant_id,r.id)
+            RETURNING w.tenant_id,w.member_id
+        )
+        INSERT INTO pool_consent_events(tenant_id,member_id,event,evidence)
+        SELECT tenant_id,member_id,kind,'{"method":"account_deletion"}'::jsonb
+        FROM scheduled CROSS JOIN (VALUES ('withdrawn'),('anonymization_scheduled')) events(kind)
+        """
+        ),
+        params,
+    )

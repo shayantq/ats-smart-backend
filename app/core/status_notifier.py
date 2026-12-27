@@ -71,6 +71,10 @@ async def trigger_status_change_email(*, candidate_id: uuid.UUID, job_id: uuid.U
                 company = company_result.scalar_one_or_none()
                 company_name = company.name if company else None
 
-            await enqueue_task(send_job_offer_email_task, user.email, candidate_name, job.title, company_name)
+            task = send_job_offer_email_task
+            args = (user.email, candidate_name, job.title, company_name)
         else:
-            await enqueue_task(send_status_update_email_task, user.email, candidate_name, job.title, new_status)
+            task = send_status_update_email_task
+            args = (user.email, candidate_name, job.title, new_status)
+
+    await enqueue_task(task, *args)
