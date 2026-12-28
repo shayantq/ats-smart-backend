@@ -14,7 +14,7 @@ import uuid
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.candidate_utils import get_or_create_candidate_profile
@@ -98,6 +98,22 @@ async def upload_resume(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="آگهی شغلی موردنظر یافت نشد.")
 
     candidate = await get_or_create_candidate_profile(db, current_user)
+
+    # Serialize portal submissions with invitation acceptance before writing a file.
+    await db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key,0))"),
+        {"key": str(job.id) + str(candidate.id)},
+    )
+    existing = await db.scalar(
+        select(Application.id).where(
+            Application.job_id == job.id,
+            Application.candidate_id == candidate.id,
+            Application.tenant_id == job.tenant_id,
+            Application.source_metadata["method"].astext == "fast_track",
+        )
+    )
+    if existing:
+        raise HTTPException(409, "برای این آگهی از طریق دعوت شغلی درخواست ثبت کرده‌اید.")
 
     storage_backend = get_storage_backend()
     file_url = await storage_backend.save_file(

@@ -45,6 +45,9 @@ from app.routers import (
 )
 
 from app.tasks.mentions import mention_dispatcher
+from app.routers import invitations
+from app.routers import campaigns
+from app.routers import campaign_mail
 
 logging.basicConfig(level=logging.INFO)
 
@@ -100,6 +103,9 @@ app.add_middleware(TenantContextMiddleware)
 
 # فایل رزومه عمومی نیست؛ /resumes/{id}/file پس از احراز هویت و RLS آن را می‌دهد.
 
+app.include_router(invitations.router, prefix=settings.API_V1_PREFIX)
+app.include_router(campaigns.router, prefix=settings.API_V1_PREFIX)
+app.include_router(campaign_mail.router, prefix=settings.API_V1_PREFIX)
 app.include_router(health.router, prefix=settings.API_V1_PREFIX)
 app.include_router(auth.router, prefix=f"{settings.API_V1_PREFIX}/auth")
 app.include_router(admin.router, prefix=f"{settings.API_V1_PREFIX}/admin")

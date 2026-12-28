@@ -15,6 +15,9 @@ import { clearUser, setUser } from "./store/slices/authSlice";
 import ThemeControl from "./components/ThemeControl";
 
 const InterviewRoomPage = lazy(() => import("./pages/InterviewRoomPage"));
+const JobInvitation = lazy(() => import("./pages/JobInvitation"));
+const inviteToken = window.location.hash.match(/^#job-invite=([a-f0-9]{32}(?:\.[a-f0-9]{32}){1,2})$/)?.[1];
+if (inviteToken) history.replaceState(null, "", location.pathname);
 const interviewRoomMatch = window.location.pathname.match(/^\/interview-room\/([a-f0-9-]{36})\/?$/i);
 
 const ROLE_LABELS: Record<string, string> = {
@@ -84,6 +87,9 @@ function App() {
 
   return (
     <ToastProvider>
+      {inviteToken && !user && <p dir="rtl" className="bg-wash p-4 text-center text-ink">
+        برای بررسی دعوت شغلی با ایمیل دریافت‌کننده وارد شوید یا با همان ایمیل حساب کارجو بسازید.
+      </p>}
       {user === null && <div className="flex justify-end px-4 py-3"><ThemeControl /></div>}
       {user === null ? (
         authView === "register" ? (
@@ -133,7 +139,9 @@ function App() {
             </div>
           </header>
           <main id="main-content" tabIndex={-1}>
-          {interviewRoomMatch ? <Suspense fallback={<p role="status">در حال بارگذاری اتاق...</p>}><InterviewRoomPage interviewId={interviewRoomMatch[1]} /></Suspense> : showSessions ? <ActiveSessionsPanel /> : user.role === "Candidate" ? <CandidatePortal /> : <HRDashboard />}
+          {inviteToken && user.role === "Candidate" && !showSessions ?
+            <Suspense fallback={<p>در حال بررسی…</p>}><JobInvitation key={user.id} token={inviteToken} account={user.id}/></Suspense>
+            : interviewRoomMatch ? <Suspense fallback={<p role="status">در حال بارگذاری اتاق...</p>}><InterviewRoomPage interviewId={interviewRoomMatch[1]} /></Suspense> : showSessions ? <ActiveSessionsPanel /> : user.role === "Candidate" ? <CandidatePortal /> : <HRDashboard />}
           </main>
         </>
       )}

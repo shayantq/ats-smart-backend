@@ -75,8 +75,20 @@ async def mention_dispatcher():
     from app.tasks.consent import dispatch_consents
     from app.tasks.linkedin_import import dispatch_imports
     from app.tasks.recommendations import dispatch_recommendations
+    from app.tasks.rediscovery import dispatch_matching
 
-    handlers = (dispatch_once, dispatch_recommendations, dispatch_consents, dispatch_imports)
+    from app.tasks.campaign_delivery import dispatch_campaigns
+    from app.tasks.invitations import dispatch_invitations
+
+    handlers = (
+        dispatch_once,
+        dispatch_recommendations,
+        dispatch_consents,
+        dispatch_imports,
+        dispatch_matching,
+        dispatch_campaigns,
+        dispatch_invitations,
+    )
     tasks = [asyncio.create_task(relay(fn)) for fn in handlers]
     try:
         yield

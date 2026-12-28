@@ -1,0 +1,147 @@
+{
+  "model": "gpt-5-nano",
+  "prompt_version": 2,
+  "total": 54,
+  "positive": [
+    [
+      "AWS",
+      "GCP"
+    ],
+    [
+      "Adobe XD",
+      "Figma"
+    ],
+    [
+      "Adobe XD",
+      "Sketch"
+    ],
+    [
+      "Angular",
+      "Vue.js"
+    ],
+    [
+      "Azure",
+      "AWS"
+    ],
+    [
+      "Azure",
+      "GCP"
+    ],
+    [
+      "Django",
+      "FastAPI"
+    ],
+    [
+      "Django",
+      "Flask"
+    ],
+    [
+      "FastAPI",
+      "Flask"
+    ],
+    [
+      "Flask",
+      "Django"
+    ],
+    [
+      "GCP",
+      "AWS"
+    ],
+    [
+      "GCP",
+      "Azure"
+    ],
+    [
+      "MySQL",
+      "PostgreSQL"
+    ],
+    [
+      "MySQL",
+      "SQL Server"
+    ],
+    [
+      "MySQL",
+      "SQLite"
+    ],
+    [
+      "Oracle Database",
+      "MySQL"
+    ],
+    [
+      "Oracle Database",
+      "PostgreSQL"
+    ],
+    [
+      "Oracle Database",
+      "SQL Server"
+    ],
+    [
+      "Pandas",
+      "Django"
+    ],
+    [
+      "PostgreSQL",
+      "MySQL"
+    ],
+    [
+      "PostgreSQL",
+      "Oracle Database"
+    ],
+    [
+      "PostgreSQL",
+      "SQL Server"
+    ],
+    [
+      "PostgreSQL",
+      "SQLite"
+    ],
+    [
+      "PyTorch",
+      "TensorFlow"
+    ],
+    [
+      "React",
+      "Angular"
+    ],
+    [
+      "React",
+      "Vue.js"
+    ],
+    [
+      "SQL Server",
+      "MySQL"
+    ],
+    [
+      "SQL Server",
+      "Oracle Database"
+    ],
+    [
+      "SQL Server",
+      "SQLite"
+    ],
+    [
+      "SQLite",
+      "MySQL"
+    ],
+    [
+      "SQLite",
+      "PostgreSQL"
+    ],
+    [
+      "SQLite",
+      "SQL Server"
+    ],
+    [
+      "Sketch",
+      "Figma"
+    ],
+    [
+      "TensorFlow",
+      "PyTorch"
+    ],
+    [
+      "Vue.js",
+      "React"
+    ]
+  ]
+}

@@ -55,7 +55,7 @@ FAILURE_TTL_SECONDS = 7 * 24 * 3600
 class QueuePolicy:
     queue_name: str
     job_timeout: int
-    retry: Retry
+    retry: Retry | None
 
 
 # کارهای ارسال ایمیل به یک سرویس بیرونی (SMTP) وابسته‌اند و خطاهای گذرا دارند — محدودیت نرخ ارسال،
@@ -82,6 +82,9 @@ _POLICY_BY_MODULE = {
     "app.tasks.recommendations": _NOTIFICATION_POLICY,
     "app.tasks.resume_processing": _RESUME_POLICY,
     "app.tasks.linkedin_import": _RESUME_POLICY,
+    "app.tasks.rediscovery": _RESUME_POLICY,
+    "app.tasks.campaign_delivery": QueuePolicy(QUEUE_BULK, job_timeout=180, retry=None),
+    "app.tasks.invitations": _NOTIFICATION_POLICY,
     "app.tasks.genai": _GENAI_POLICY,
 }
 

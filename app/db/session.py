@@ -38,14 +38,18 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
 
 
 @asynccontextmanager
-async def worker_session_factory() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
+async def worker_session_factory(*, reuse_connection: bool = False) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
     """
     Session برای کارهای پس‌زمینه‌ی Worker که هر کدام با asyncio.run() در یک event loop تازه اجرا
     می‌شوند. اتصال‌های asyncpg به loop سازنده‌شان گره خورده‌اند؛ اگر کار بعدی از Pool مشترک بالا
     (ساخته‌شده در loop کار قبلی) استفاده کند، با «attached to a different loop» شکست می‌خورد.
-    پس هر کار Engine خودش را بدون Pool می‌سازد و در پایان همان loop می‌بندد.
+    هر کار Engine خودش را دارد. ارسال دسته‌ای یک اتصال را فقط در همان حلقه بازاستفاده می‌کند.
     """
-    task_engine = create_async_engine(settings.DATABASE_URL, poolclass=NullPool)
+    task_engine = (
+        create_async_engine(settings.DATABASE_URL, pool_size=1, max_overflow=0)
+        if reuse_connection
+        else create_async_engine(settings.DATABASE_URL, poolclass=NullPool)
+    )
     try:
         yield async_sessionmaker(bind=task_engine, class_=AsyncSession, expire_on_commit=False)
     finally:

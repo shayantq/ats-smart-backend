@@ -1,5 +1,6 @@
 from app.models.base import Base
-from app.models.recommendations import TalentRecommendation, TalentThreshold
+from app.models.campaigns import TalentCampaign, CampaignRecipient
+from app.models.recommendations import JobTalentSuggestion, TalentRecommendation, TalentThreshold
 from app.models.talent import (
     CandidateNote,
     CandidateNoteMention,
@@ -24,8 +25,11 @@ from app.models.security import (
 
 __all__ = [
     "Base",
+    "TalentCampaign",
+    "CampaignRecipient",
     "TalentPool",
     "TalentRecommendation",
+    "JobTalentSuggestion",
     "TalentThreshold",
     "TalentPoolMember",
     "CandidateNote",

@@ -10,6 +10,8 @@
 
 import logging
 import smtplib
+import ssl
+from contextlib import suppress
 from email import encoders
 from email.mime.base import MIMEBase
 from email.mime.multipart import MIMEMultipart
@@ -30,6 +32,8 @@ def send_email(
     html_body: str,
     text_body: str | None = None,
     attachments: list[EmailAttachment] | None = None,
+    unsubscribe: str | None = None,
+    message_id: str | None = None,
 ) -> None:
     """
     یک ایمیل واقعی از طریق SMTP می‌فرستد؛ اختیاری، با یک یا چند فایل پیوست
@@ -46,6 +50,11 @@ def send_email(
     message["Subject"] = subject
     message["From"] = f"{settings.SMTP_FROM_NAME} <{settings.SMTP_FROM_EMAIL}>"
     message["To"] = to_email
+    if unsubscribe:
+        message["List-Unsubscribe"] = f"<{unsubscribe}>"
+        message["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
+    if message_id:
+        message["Message-ID"] = message_id
 
     body_part = MIMEMultipart("alternative")
     if text_body:
@@ -61,11 +70,18 @@ def send_email(
         attachment_part.add_header("Content-Disposition", f'attachment; filename="{filename}"')
         message.attach(attachment_part)
 
-    with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=15) as server:
+    server = smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=15)
+    try:
         if settings.SMTP_USE_TLS:
-            server.starttls()
+            server.starttls(context=ssl.create_default_context())
         if settings.SMTP_USERNAME:
             server.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD)
         server.sendmail(settings.SMTP_FROM_EMAIL, [to_email], message.as_string())
+        # A failed QUIT cannot undo the positive DATA response.
+        with suppress(OSError):
+            server.quit()
+    finally:
+        with suppress(OSError):
+            server.close()
 
     logger.info("ایمیل به سرویس ارسال تحویل شد | ضمیمه=%d", len(attachments or []))

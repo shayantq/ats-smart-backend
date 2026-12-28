@@ -132,6 +132,13 @@ class Settings(BaseSettings):
     TESSERACT_CMD_PATH: str = ""
 
     # ---- سرویس ایمیل (SMTP) — برای زیرسیستم اطلاع‌رسانی رویدادمحور (Notification Service) ----
+    CAMPAIGN_DELIVERY: bool = False
+    CAMPAIGN_BATCH: int = Field(default=32, ge=1)
+    CAMPAIGN_RATE: float = Field(default=2, gt=0, allow_inf_nan=False)
+    CAMPAIGN_PROVIDER: str = ""
+    CAMPAIGN_API_ORIGIN: str = ""
+    CAMPAIGN_WEBHOOK_KEY: str = ""
+    CAMPAIGN_MAX_ATTEMPTS: int = Field(default=5, ge=1)
     SMTP_HOST: str = "localhost"
     SMTP_PORT: int = 587
     SMTP_USERNAME: str = ""
@@ -156,6 +163,9 @@ class Settings(BaseSettings):
     # هر سرویس سازگار با پروتکل Chat Completions (ابری یا داخل کلاستر)؛ ارائه‌دهنده و مدل فقط با همین
     # تنظیمات انتخاب می‌شوند و در کد نامی از آن‌ها نیست. خالی بودن آدرس یا مدل = قابلیت غیرفعال (503).
     GENAI_BASE_URL: str = ""
+    # پردازشگر فقط نقشهٔ عمومی و اعتبارسنجی‌شده را می‌خواند، کلید سرویس در اختیار آن نیست.
+    GAPGPT_LOCAL_RERANK: bool = True
+    GAPGPT_MODEL: str = "gpt-5-nano"
     GENAI_API_KEY: str = ""
     GENAI_MODEL: str = ""
     GENAI_TIMEOUT_SECONDS: float = 240.0

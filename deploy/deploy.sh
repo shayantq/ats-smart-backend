@@ -55,6 +55,33 @@ if [[ -e secrets/linkedin.env || -L secrets/linkedin.env ]]; then
     ' secrets/linkedin.env || fail 'فقط شناسه و راز برنامه را در فایل تنظیمات لینکدین قرار دهید.'
 fi
 
+if [[ -e secrets/campaign-webhook.env || -L secrets/campaign-webhook.env ]]; then
+    [[ -f secrets/campaign-webhook.env && ! -L secrets/campaign-webhook.env && -r secrets/campaign-webhook.env && -O secrets/campaign-webhook.env ]] \
+        || fail 'فایل کلید تأیید تحویل باید متعلق به کاربر انتشار و برای او خواندنی باشد.'
+    [[ "$(stat -c '%a' secrets/campaign-webhook.env)" =~ ^(400|600)$ ]] \
+        || fail 'مجوز فایل کلید تأیید تحویل باید ۴۰۰ یا ۶۰۰ باشد.'
+    awk '
+        /^[[:space:]]*(#|$)/ {next}
+        /^CAMPAIGN_WEBHOOK_KEY=[A-Za-z0-9_=-]+$/ && length($0)>=53 {key++; next}
+        {bad=1}
+        END {exit (bad || key!=1)}
+    ' secrets/campaign-webhook.env || fail 'کلید تأیید تحویل معتبر نیست.'
+fi
+
+if [[ -e secrets/gapgpt.env || -L secrets/gapgpt.env ]]; then
+    [[ -f secrets/gapgpt.env && ! -L secrets/gapgpt.env && -r secrets/gapgpt.env && -O secrets/gapgpt.env ]] \
+        || fail 'فایل تنظیمات دستیار باید متعلق به کاربر انتشار و برای او خواندنی باشد.'
+    [[ "$(stat -c '%a' secrets/gapgpt.env)" =~ ^(400|600)$ ]] \
+        || fail 'مجوز فایل تنظیمات دستیار باید ۴۰۰ یا ۶۰۰ باشد.'
+    awk '
+        /^[[:space:]]*(#|$)/ {next}
+        /^GAPGPT_API_KEY=[^[:space:]]+$/ {key++; next}
+        /^GAPGPT_MODEL=gpt-5-nano$/ {model++; next}
+        {bad=1}
+        END {exit (bad || key!=1 || model>1)}
+    ' secrets/gapgpt.env || fail 'فایل دستیار فقط باید شامل کلید و در صورت نیاز نام مدل نانو باشد.'
+fi
+
 # آماده‌سازی Kubernetes با حساب مدیریتی انجام می‌شود و CI فقط تنظیمات نهایی را می‌خواند.
 if [[ -f secrets/interview-media-requested ]]; then
     [[ -r secrets/interview-video.env && -s secrets/interview-ca.pem ]] \

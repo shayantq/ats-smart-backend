@@ -7,7 +7,8 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from sqlalchemy import text
 
 from app.core.limiter import limiter
-from app.core.pool_consent import ACTIVE, close, digest, grant, locked
+from app.core.campaigns import address_key, grant_member, suppress
+from app.core.pool_consent import ACTIVE, close, digest, event, execute, grant, locked
 from app.core.talent_pools import transaction
 from app.core.tenancy import get_tenant_context, system_scope
 from app.routers.talent_pools import DB
@@ -21,7 +22,17 @@ def invalid():
 
 @router.post("/{action}/")
 @limiter.limit("12/minute")
-async def confirm(action: Literal["review", "confirm", "withdraw"], request: Request, response: Response, db: DB):
+async def confirm(
+    action: Literal[
+        "review", "confirm", "confirm-matching", "stop-matching", "stop-campaigns", "stop-tracking", "withdraw"
+    ],
+    request: Request,
+    response: Response,
+    db: DB,
+    invitations: bool = False,
+    campaigns: bool = False,
+    tracking: bool = False,
+):
     response.headers["Cache-Control"] = "no-store"
     # خواندن محدود بدنه بدون انعکاس توکن در خطای اعتبارسنجی
     if request.headers.get("content-type", "").split(";")[0] != "text/plain":
@@ -82,11 +93,83 @@ async def confirm(action: Literal["review", "confirm", "withdraw"], request: Req
                 renewal=active,
                 expires_at=deadline,
                 can_confirm=can_confirm,
+                tracking=bool(
+                    (
+                        await execute(
+                            db,
+                            r,
+                            """SELECT 1 FROM campaign_permissions
+                    WHERE tenant_id=:t AND address=:a AND tracking AND expires_at>clock_timestamp()""",
+                            a=address_key(r["tenant_id"], r["email"]),
+                        )
+                    ).scalar()
+                ),
+                campaigns=bool(
+                    (
+                        await execute(db, r, "SELECT 1 FROM campaign_permissions WHERE tenant_id=:t AND member_id=:m")
+                    ).scalar()
+                ),
+                suppressed=bool(
+                    (
+                        await execute(
+                            db,
+                            r,
+                            "SELECT 1 FROM campaign_suppressions WHERE tenant_id=:t AND address=:a",
+                            a=address_key(r["tenant_id"], r["email"]),
+                        )
+                    ).scalar()
+                ),
+                matching=bool(
+                    (
+                        await execute(db, r, "SELECT 1 FROM talent_matching_grants WHERE tenant_id=:t AND member_id=:m")
+                    ).scalar()
+                ),
             )
         if action == "withdraw":
             await close(db, r, "withdrawn")
-        elif can_confirm:
+        elif action == "stop-tracking" and active:
+            changed = await execute(
+                db,
+                r,
+                """UPDATE campaign_permissions SET tracking=false
+                WHERE tenant_id=:t AND address=:a AND tracking RETURNING id""",
+                a=address_key(r["tenant_id"], r["email"]),
+            )
+            if changed.first():
+                await event(db, r, "tracking_stopped")
+        elif action == "stop-campaigns" and active:
+            await suppress(db, r["tenant_id"], r["email"])
+            await event(db, r, "campaigns_stopped")
+        elif action == "stop-matching" and active:
+            removed = await execute(
+                db, r, "DELETE FROM talent_matching_grants WHERE tenant_id=:t AND member_id=:m RETURNING 1"
+            )
+            if removed.scalar():
+                await event(db, r, "matching_withdrawn")
+        elif can_confirm and action in ("confirm", "confirm-matching"):
             await grant(db, r)
+            if campaigns:
+                if not await grant_member(db, r):
+                    raise invalid()
+                await event(db, r, "campaigns_granted", version="campaigns-v1")
+                if tracking:
+                    await execute(
+                        db, r, "UPDATE campaign_permissions SET tracking=true WHERE tenant_id=:t AND member_id=:m"
+                    )
+                    await event(db, r, "tracking_granted", version="tracking-v1")
+            if action == "confirm-matching":
+                await execute(
+                    db,
+                    r,
+                    """INSERT INTO talent_matching_grants
+                    (tenant_id,member_id,candidate_id,application_id,granted_at,invitations)
+                    SELECT tenant_id,id,candidate_id,application_id,consent_granted_at,:invite
+                    FROM talent_pool_members WHERE tenant_id=:t AND id=:m""",
+                    invite=invitations,
+                )
+                await event(
+                    db, r, "matching_granted", version="job-match-v2", method="email_post", invitations=invitations
+                )
         else:
             raise invalid()
         return {"ok": True}

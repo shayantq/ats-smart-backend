@@ -3,11 +3,38 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, ForeignKey, ForeignKeyConstraint, Index, String, UniqueConstraint, func
+from sqlalchemy import (
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    PrimaryKeyConstraint,
+    String,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.dialects.postgresql import JSONB
 
 from app.models.base import Base, TenantMixin
 from app.models.talent import applicant, scoped
+
+
+class JobTalentSuggestion(TenantMixin, Base):
+    __tablename__ = "job_talent_suggestions"
+    __table_args__ = (
+        PrimaryKeyConstraint("tenant_id", "job_id", "rank"),
+        UniqueConstraint("tenant_id", "job_id", "candidate_id"),
+        UniqueConstraint("tenant_id", "job_id", "sourced_id"),
+    )
+    job_id: Mapped[UUID]
+    candidate_id: Mapped[UUID | None]
+    member_id: Mapped[UUID | None]
+    sourced_id: Mapped[UUID | None]
+    revision: Mapped[UUID]
+    rank: Mapped[int]
+    score: Mapped[int]
+    evidence: Mapped[dict] = mapped_column(JSONB)
 
 
 class TalentThreshold(TenantMixin, Base):

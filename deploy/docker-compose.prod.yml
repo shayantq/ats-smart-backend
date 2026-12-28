@@ -38,6 +38,10 @@ services:
         required: true
       - path: secrets/linkedin.env
         required: false
+      - path: secrets/gapgpt.env
+        required: false
+      - path: secrets/campaign-webhook.env
+        required: false
     environment:
       ENVIRONMENT: production
       LINKEDIN_REDIRECT_URI: https://smart-ats-prod.ir/api/v1/integrations/linkedin/callback/
