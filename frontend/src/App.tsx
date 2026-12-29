@@ -13,9 +13,14 @@ import { clearToken, getToken } from "./services/tokenStorage";
 import { useAppDispatch, useAppSelector } from "./store/hooks";
 import { clearUser, setUser } from "./store/slices/authSlice";
 import ThemeControl from "./components/ThemeControl";
+import {forgetReferral} from "./services/referralHint";
 
 const InterviewRoomPage = lazy(() => import("./pages/InterviewRoomPage"));
 const JobInvitation = lazy(() => import("./pages/JobInvitation"));
+const Referrals = lazy(() => import("./pages/Referrals"));
+const ReferralEntry = lazy(() => import("./pages/ReferralEntry"));
+const referral = location.hash.match(/^#(ref|ref-invite)=([A-Za-z0-9_.-]{1,180})$/);
+if (referral?.[1] === "ref-invite") history.replaceState(null,"",location.pathname);
 const inviteToken = window.location.hash.match(/^#job-invite=([a-f0-9]{32}(?:\.[a-f0-9]{32}){1,2})$/)?.[1];
 if (inviteToken) history.replaceState(null, "", location.pathname);
 const interviewRoomMatch = window.location.pathname.match(/^\/interview-room\/([a-f0-9-]{36})\/?$/i);
@@ -25,6 +30,8 @@ const ROLE_LABELS: Record<string, string> = {
   HR_Manager: "کارشناس منابع انسانی",
   Interviewer: "مصاحبه‌کننده",
   Candidate: "کارجو",
+  Employee: "کارمند",
+  Finance: "امور مالی",
 };
 
 function App() {
@@ -73,6 +80,7 @@ function App() {
   }, [dispatch, queryClient]);
 
   function handleLogout() {
+    forgetReferral();
     // نشست همین دستگاه سمت سرور هم باطل شود (کوکی Refresh Token دیگر قابل استفاده نیست)؛ خطای شبکه مانع خروج نمی‌شود
     logoutCurrentSession().catch(() => undefined);
     clearToken();
@@ -80,6 +88,10 @@ function App() {
     dispatch(clearUser());
     queryClient.clear(); // داده‌های کش‌شده‌ی کاربر قبلی برای کاربر بعدی نمی‌ماند
   }
+
+  if (referral) return <Suspense fallback={<p role="status">در حال بررسی پیوند…</p>}>
+    <ReferralEntry value={referral[2]} invite={referral[1]==="ref-invite"}/>
+  </Suspense>;
 
   if (isRestoringSession) {
     return <p className="p-6 text-center text-sm text-slate-600 dark:text-slate-300">در حال بارگذاری...</p>;
@@ -139,7 +151,9 @@ function App() {
             </div>
           </header>
           <main id="main-content" tabIndex={-1}>
-          {inviteToken && user.role === "Candidate" && !showSessions ?
+          {["Employee","Finance"].includes(user.role) && !showSessions ?
+            <Suspense fallback={<p role="status">در حال بارگذاری…</p>}><Referrals key={user.id}/></Suspense>
+            : inviteToken && user.role === "Candidate" && !showSessions ?
             <Suspense fallback={<p>در حال بررسی…</p>}><JobInvitation key={user.id} token={inviteToken} account={user.id}/></Suspense>
             : interviewRoomMatch ? <Suspense fallback={<p role="status">در حال بارگذاری اتاق...</p>}><InterviewRoomPage interviewId={interviewRoomMatch[1]} /></Suspense> : showSessions ? <ActiveSessionsPanel /> : user.role === "Candidate" ? <CandidatePortal /> : <HRDashboard />}
           </main>

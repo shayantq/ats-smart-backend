@@ -163,7 +163,7 @@ async def invite(db, actor, j, payload):
     return dict(result._mapping)
 
 
-async def respond(db, user, token, action):
+async def respond(db, user, token, action, referral_code=None):
     try:
         identifier = UUID(hex=token.split(".")[0])
     except ValueError:
@@ -219,6 +219,7 @@ async def respond(db, user, token, action):
             expires_at=row.expires_at,
         )
     application = None
+    message = ""
     if action == "accept":
         if candidate is None:
             if not row.sourced_id or not owner.data_consent_at:
@@ -265,8 +266,10 @@ async def respond(db, user, token, action):
         )
         db.add(application)
         await db.flush()
+        from app.core.referral_attribution import attribute, public_message
+
+        message = public_message(await attribute(db, application, owner.id, referral_code, row.sourced_id))
         await record_transition(db, application, owner.id, "Applied")
-        await db.flush()
     elif action == "block":
         await db.execute(
             text("INSERT INTO invitation_blocks(tenant_id,address) VALUES(:t,:a) ON CONFLICT DO NOTHING"),
@@ -283,4 +286,7 @@ async def respond(db, user, token, action):
     )
     if not updated:
         raise invalid()
-    return dict(state=state, application_id=application.id if application else None)
+    result = dict(state=state, application_id=application.id if application else None)
+    if message:
+        result["referral_message"] = message
+    return result

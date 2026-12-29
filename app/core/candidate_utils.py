@@ -32,7 +32,7 @@ def calculate_candidate_age(birth_date: date, today: date | None = None) -> int:
     return age
 
 
-async def get_or_create_candidate_profile(db: AsyncSession, user: User) -> Candidate:
+async def get_or_create_candidate_profile(db: AsyncSession, user: User, *, commit: bool = True) -> Candidate:
     """
     چون هنوز فرآیند «تکمیل اجباری پروفایل بعد از ثبت‌نام» در پروژه پیاده‌سازی
     نشده، اولین باری که یک کاربر با نقش Candidate به هر مسیر مربوط به
@@ -51,5 +51,8 @@ async def get_or_create_candidate_profile(db: AsyncSession, user: User) -> Candi
     db.add(candidate)
     # commit همین‌جا و فقط در صورت ساخت: مسیرهای فقط‌خواندنی (مثل GET /candidates/me) دیگر نیازی
     # به commit جداگانه ندارند — یافته‌ی تست بار: یک رفت‌وبرگشت اضافه به دیتابیس در هر درخواست
-    await db.commit()
+    if commit:
+        await db.commit()
+    else:
+        await db.flush()
     return candidate

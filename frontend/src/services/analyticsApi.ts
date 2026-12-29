@@ -14,6 +14,7 @@ export interface SourceRow {
   hires: number;
   hire_rate: number | null;
   submitted: number;
+  verified_referrals?: number;
   submitted_hires: number;
   memberships: number;
   pool_candidates: number;

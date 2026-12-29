@@ -11,6 +11,7 @@
 """
 
 import uuid
+from contextlib import suppress
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
@@ -18,6 +19,7 @@ from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.candidate_utils import get_or_create_candidate_profile
+from app.core.referral_attribution import attribute, fingerprint, public_message, replay
 from app.core.deps import get_current_user, require_roles
 from app.core.queue import enqueue_task
 from app.core.storage import get_storage_backend
@@ -42,6 +44,13 @@ RESUME_VIEWER_ROLES = ("Admin", "HR_Manager")
 
 
 @router.post(
+    "/upload/",
+    response_model=ResumeUploadResponse,
+    status_code=202,
+    dependencies=[Depends(require_roles("Candidate"))],
+    include_in_schema=False,
+)
+@router.post(
     "/upload",
     response_model=ResumeUploadResponse,
     status_code=status.HTTP_202_ACCEPTED,
@@ -55,6 +64,8 @@ async def upload_resume(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     source: Literal["portal", "referral", "job_board", "linkedin", "agency", "career_site"] | None = Form(None),
+    referral_code: str | None = Form(None),
+    submission_id: uuid.UUID | None = Form(None),
 ) -> ResumeUploadResponse:
     """
     ترتیب پردازش:
@@ -97,13 +108,39 @@ async def upload_resume(
     if job is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="آگهی شغلی موردنظر یافت نشد.")
 
-    candidate = await get_or_create_candidate_profile(db, current_user)
+    if job.status != "Active":
+        raise HTTPException(409, "این فرصت شغلی بسته شده است.")
+    async with system_scope(db):
+        owner = await db.scalar(
+            select(User.id)
+            .where(
+                User.id == current_user.id,
+                User.role == "Candidate",
+                User.is_active.is_(True),
+                User.anonymized_at.is_(None),
+            )
+            .with_for_update()
+        )
+        if not owner:
+            raise HTTPException(403, "حساب معتبر نیست.")
+    candidate = await get_or_create_candidate_profile(db, current_user, commit=False)
 
     # Serialize portal submissions with invitation acceptance before writing a file.
     await db.execute(
         text("SELECT pg_advisory_xact_lock(hashtextextended(:key,0))"),
         {"key": str(job.id) + str(candidate.id)},
     )
+    fp = fingerprint(current_user.id, job.id, file_bytes)
+    receipt = dict(nonce=str(submission_id) if submission_id else fp, fp=fp, explicit=submission_id is not None)
+    old = await replay(db, dict(t=job.tenant_id, j=job.id, c=candidate.id, **receipt))
+    if old:
+        if old.failure == "queue_unavailable":
+            raise HTTPException(503, "درخواست قبلاً ثبت شده و صف تحلیل در دسترس نیست.")
+        return ResumeUploadResponse(
+            application_id=old.application_id,
+            status=old.current_status,
+            message="این درخواست قبلاً ثبت شده است. " + public_message(old.reason),
+        )
     existing = await db.scalar(
         select(Application.id).where(
             Application.job_id == job.id,
@@ -150,10 +187,13 @@ async def upload_resume(
             current_status="Draft",
         )
         db.add(application)
-
+        await db.flush()
+        reason = await attribute(db, application, current_user.id, referral_code, receipt=receipt)
         await db.commit()
     except Exception:
         await db.rollback()
+        with suppress(Exception):
+            await storage_backend.delete_file(file_url)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="ثبت درخواست در دیتابیس با خطا مواجه شد.",
@@ -184,7 +224,7 @@ async def upload_resume(
     return ResumeUploadResponse(
         application_id=application.id,
         status=application.current_status,
-        message="رزومه با موفقیت آپلود شد و درخواست شما ثبت گردید.",
+        message=("رزومه با موفقیت آپلود شد و درخواست شما ثبت گردید. " + public_message(reason)).strip(),
     )
 
 

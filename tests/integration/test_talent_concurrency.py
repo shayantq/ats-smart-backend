@@ -34,7 +34,7 @@ async def sessions(test_database_url):
     name = "crm_api_" + uuid4().hex
     url = server.set(database=name).render_as_string(hide_password=False)
     await _run_on_maintenance_db(server, f'CREATE DATABASE "{name}"')
-    engine = create_async_engine(url, pool_size=2, max_overflow=0)
+    engine = create_async_engine(url, pool_size=int(os.getenv("TEST_CRM_POOL_SIZE", "2")), max_overflow=0)
     try:
         for command, rev in [("upgrade", "head"), ("downgrade", "e4a719c85b32"), ("upgrade", "head")]:
             subprocess.run(

@@ -1,4 +1,16 @@
 from app.models.base import Base
+from app.models.referrals import (
+    Referral,
+    ReferralGrant,
+    ReferralPolicy,
+    ReferralPolicyVersion,
+    ReferralLink,
+    ReferralEvent,
+    ReferralReward,
+    ReferralRewardHistory,
+    ReferralPayment,
+    ReferralOutbox,
+)
 from app.models.campaigns import TalentCampaign, CampaignRecipient
 from app.models.recommendations import JobTalentSuggestion, TalentRecommendation, TalentThreshold
 from app.models.talent import (
@@ -24,6 +36,16 @@ from app.models.security import (
 )
 
 __all__ = [
+    "Referral",
+    "ReferralGrant",
+    "ReferralPolicy",
+    "ReferralPolicyVersion",
+    "ReferralLink",
+    "ReferralEvent",
+    "ReferralReward",
+    "ReferralRewardHistory",
+    "ReferralPayment",
+    "ReferralOutbox",
     "Base",
     "TalentCampaign",
     "CampaignRecipient",

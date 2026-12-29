@@ -34,6 +34,7 @@ class RegisterRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128, description="حداقل ۸ کاراکتر")
     role: UserRole
+    referral_code: str | None = None
     company_name: Optional[str] = Field(
         default=None, min_length=2, max_length=255, description="فقط برای Admin: نام سازمان جدید"
     )

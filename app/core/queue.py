@@ -85,6 +85,7 @@ _POLICY_BY_MODULE = {
     "app.tasks.rediscovery": _RESUME_POLICY,
     "app.tasks.campaign_delivery": QueuePolicy(QUEUE_BULK, job_timeout=180, retry=None),
     "app.tasks.invitations": _NOTIFICATION_POLICY,
+    "app.tasks.referrals": _NOTIFICATION_POLICY,
     "app.tasks.genai": _GENAI_POLICY,
 }
 

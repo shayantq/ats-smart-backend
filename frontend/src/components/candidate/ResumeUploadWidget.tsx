@@ -3,7 +3,9 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { fetchActiveJobs } from "../../services/jobsApi";
 import { uploadResume } from "../../services/candidatesApi";
 import { useToast } from "../../context/ToastContext";
-import { ApiError } from "../../services/apiClient";
+import { ApiError, apiRequest } from "../../services/apiClient";
+import { forgetReferral, referralHint } from "../../services/referralHint";
+import { useAppSelector } from "../../store/hooks";
 
 const ALLOWED_EXTENSIONS = [".pdf", ".docx"];
 
@@ -11,10 +13,38 @@ export default function ResumeUploadWidget() {
   const { showToast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [selectedJobId, setSelectedJobId] = useState("");
+  const [selectedJobId, setSelectedJobId] = useState(referralHint()?.job || "");
+  const [code, setCode] = useState(referralHint()?.code || "");
+  const [notice, setNotice] = useState("");
+  const account = useAppSelector((s) => s.auth.user);
+  const confirmed = useQuery({
+    queryKey: ["confirmed-referrals", account?.id],
+    enabled: !!account,
+    queryFn: () => apiRequest<{ job_id: string }[]>("/referrals/confirmed/"),
+    retry: false,
+    refetchOnWindowFocus: "always",
+  });
+  const verified = confirmed.data?.some(
+    (item) => item.job_id === selectedJobId,
+  );
+  const verify = useMutation({
+    mutationFn: () =>
+      apiRequest("/referrals/signup/", {
+        method: "POST",
+        body: JSON.stringify({ email: account?.email, code: code.trim() }),
+      }),
+    onSuccess: () =>
+      setNotice(
+        "قبل از ارسال رزومه، دعوت ایمیلی را تأیید و وضعیت را تازه کنید.",
+      ),
+    onError: () => setNotice("امکان ارسال دعوت نبود. کد معرفی را بررسی کنید."),
+  });
   const [isDragOver, setIsDragOver] = useState(false);
 
-  const { data: jobs = [] } = useQuery({ queryKey: ["jobs", "active"], queryFn: fetchActiveJobs });
+  const { data: jobs = [] } = useQuery({
+    queryKey: ["jobs", "active"],
+    queryFn: fetchActiveJobs,
+  });
 
   // درخواست ناهمگام (fetch) است، پس UI هیچ‌وقت قفل نمی‌شود؛ فقط دکمه‌ی ارسال
   // در حالت "در حال ارسال" می‌رود و بلافاصله بعد از پاسخ سرور، Toast موفقیت نشان داده می‌شود.
@@ -22,17 +52,25 @@ export default function ResumeUploadWidget() {
     mutationFn: uploadResume,
     onSuccess: (result) => {
       showToast(result.message || "رزومه شما با موفقیت دریافت شد.", "success");
+      setNotice("");
+      if (referralHint()?.job === selectedJobId) forgetReferral();
+      setCode("");
       setSelectedFile(null);
     },
     onError: (error) => {
-      const message = error instanceof ApiError ? error.message : "آپلود رزومه با خطا مواجه شد.";
+      const message =
+        error instanceof ApiError
+          ? error.message
+          : "آپلود رزومه با خطا مواجه شد.";
       showToast(message, "error");
     },
   });
 
   function isAllowedFile(file: File): boolean {
     const lowerName = file.name.toLowerCase();
-    return ALLOWED_EXTENSIONS.some((extension) => lowerName.endsWith(extension));
+    return ALLOWED_EXTENSIONS.some((extension) =>
+      lowerName.endsWith(extension),
+    );
   }
 
   function handleFileSelected(file: File | undefined) {
@@ -52,7 +90,11 @@ export default function ResumeUploadWidget() {
 
   function handleSubmit() {
     if (!selectedFile || !selectedJobId) return;
-    uploadMutation.mutate({ jobId: selectedJobId, file: selectedFile });
+    uploadMutation.mutate({
+      jobId: selectedJobId,
+      file: selectedFile,
+      ...(code.trim() ? { referralCode: code.trim() } : {}),
+    });
   }
 
   return (
@@ -63,7 +105,14 @@ export default function ResumeUploadWidget() {
         آگهی شغلی مقصد
         <select
           value={selectedJobId}
-          onChange={(event) => setSelectedJobId(event.target.value)}
+          onChange={(event) => {
+            const id = event.target.value;
+            setSelectedJobId(id);
+            setNotice("");
+            setCode(
+              id === referralHint()?.job ? referralHint()?.code || "" : "",
+            );
+          }}
           className="candidate-field mt-2"
         >
           <option value="">-- انتخاب کنید --</option>
@@ -75,6 +124,51 @@ export default function ResumeUploadWidget() {
         </select>
       </label>
 
+      <div className="source-box mb-4 text-sm">
+        <label>
+          کد معرفی اختیاری
+          <input
+            dir="ltr"
+            className="candidate-field mt-1"
+            value={code}
+            maxLength={22}
+            onChange={(e) => {
+              setCode(e.target.value);
+              setNotice("");
+            }}
+          />
+        </label>
+        {verified ? (
+          <p>
+            تأیید ایمیل ثبت شده است. اولین معرفی معتبر هنگام ارسال بررسی می‌شود.
+          </p>
+        ) : (
+          <p>
+            برای استفاده از معرفی، پیش از ارسال رزومه پیوند ایمیل را تأیید کنید.
+            درخواست بدون تأیید به‌صورت مستقل ثبت می‌شود.
+          </p>
+        )}
+        {code && account && !verified && (
+          <button
+            type="button"
+            className="source-link"
+            disabled={verify.isPending}
+            onClick={() => verify.mutate()}
+          >
+            دریافت تأییدیه معرفی
+          </button>
+        )}
+        {account && (
+          <button
+            type="button"
+            className="source-link"
+            onClick={() => confirmed.refetch()}
+          >
+            بررسی دوبارهٔ معرفی
+          </button>
+        )}
+        {notice && <p role="status">{notice}</p>}
+      </div>
       <div
         onDragOver={(event) => {
           event.preventDefault();
@@ -83,15 +177,25 @@ export default function ResumeUploadWidget() {
         onDragLeave={() => setIsDragOver(false)}
         onDrop={handleDrop}
         className={`rounded-sm border border-dashed p-6 text-center text-sm transition-colors duration-200 ${
-          isDragOver ? "border-slate-500 dark:border-slate-500 bg-wash" : "border-rule text-muted"
+          isDragOver
+            ? "border-slate-500 dark:border-slate-500 bg-wash"
+            : "border-rule text-muted"
         }`}
       >
         {selectedFile ? (
-          <p className="font-medium text-ink [overflow-wrap:anywhere]"><bdi>{selectedFile.name}</bdi></p>
+          <p className="font-medium text-ink [overflow-wrap:anywhere]">
+            <bdi>{selectedFile.name}</bdi>
+          </p>
         ) : (
           <p>فایل PDF یا DOCX را اینجا رها کن یا با دکمهٔ زیر انتخاب کن.</p>
         )}
-        <button type="button" className="mt-3 border-b border-slate-400 dark:border-slate-500 px-2 py-1 text-ink hover:bg-wash" onClick={() => fileInputRef.current?.click()}>انتخاب فایل رزومه</button>
+        <button
+          type="button"
+          className="mt-3 border-b border-slate-400 dark:border-slate-500 px-2 py-1 text-ink hover:bg-wash"
+          onClick={() => fileInputRef.current?.click()}
+        >
+          انتخاب فایل رزومه
+        </button>
         <input
           ref={fileInputRef}
           type="file"

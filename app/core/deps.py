@@ -38,7 +38,7 @@ def _session_cache_key(user_id: uuid.UUID) -> str:
     return f"session:user:{user_id}"
 
 
-async def get_current_user(
+async def get_session_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     db: AsyncSession = Depends(get_db),
 ) -> User:
@@ -124,6 +124,17 @@ async def get_current_user(
     return user
 
 
+async def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: AsyncSession = Depends(get_db),
+) -> User:
+    """Keep referral-only identities outside legacy recruiting routes, including sockets."""
+    user = await get_session_user(credentials, db)
+    if user.role in ("Employee", "Finance"):
+        raise HTTPException(403, "دسترسی به پرونده‌های استخدامی مجاز نیست.")
+    return user
+
+
 def _ensure_token_tenant_matches(user: User, token_tenant: str | None, unauthorized: HTTPException) -> None:
     """
     سازمان داخل توکن (Claim «tid» — همان که TenantContextMiddleware روی Context دیتابیس گذاشته)
@@ -141,9 +152,11 @@ def _ensure_token_tenant_matches(user: User, token_tenant: str | None, unauthori
 
 async def get_current_session_id(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_session_user),
 ) -> str:
     """شناسه‌ی نشستِ همین درخواست (برای «نشست فعلی» در فهرست نشست‌ها و خروج). توکن قبلاً اعتبارسنجی شده."""
+    if credentials is None:
+        raise HTTPException(401, "ورود به حساب لازم است.")
     return decode_token(credentials.credentials)["sid"]
 
 

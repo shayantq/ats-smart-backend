@@ -59,13 +59,15 @@ export async function respondToOffer(
 }
 
 export interface UploadResumePayload {
+  referralCode?: string;
   jobId: string;
   file: File;
 }
 
-export async function uploadResume({ jobId, file }: UploadResumePayload): Promise<ResumeUploadResult> {
+export async function uploadResume({ jobId, file,referralCode }: UploadResumePayload): Promise<ResumeUploadResult> {
   const formData = new FormData();
   formData.append("job_id", jobId);
   formData.append("file", file);
+  if(referralCode)formData.append("referral_code",referralCode);
   return apiUploadFile<ResumeUploadResult>("/resumes/upload", formData);
 }

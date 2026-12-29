@@ -5,6 +5,7 @@
  */
 
 import { apiRequest } from "./apiClient";
+import { referralHint } from "./referralHint";
 import type { AuthUser } from "../store/slices/authSlice";
 
 interface LoginResponse {
@@ -36,7 +37,7 @@ export async function login(email: string, password: string): Promise<LoginRespo
 export async function registerCandidate(email: string, password: string, dataConsent: boolean): Promise<void> {
   await apiRequest<unknown>("/auth/register", {
     method: "POST",
-    body: JSON.stringify({ email, password, role: "Candidate", data_consent: dataConsent }),
+    body: JSON.stringify({ email, password, role: "Candidate", data_consent: dataConsent,referral_code:referralHint()?.code }),
     auth: false,
   });
 }

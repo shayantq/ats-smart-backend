@@ -5,6 +5,7 @@ import DossierBatchWorkspace from '../components/DossierBatchWorkspace';
 import TodayInterviewsPanel from "../components/interview/TodayInterviewsPanel";
 const AnalyticsDashboard = lazy(() => import("../components/analytics/AnalyticsDashboard"));
 const Campaigns = lazy(() => import("../components/campaigns/Campaigns"));
+const Referrals = lazy(() => import("./Referrals"));
 const Sourcing = lazy(() => import("../components/sourcing/Sourcing"));
 const SuggestedTalent = lazy(() => import("../components/jobs/SuggestedTalent"));
 import NotificationsPanel from "../components/notifications/NotificationsPanel";
@@ -15,7 +16,7 @@ import { fetchActiveJobs } from "../services/jobsApi";
 import { useAppSelector } from "../store/hooks";
 import type { Job } from "../types/job";
 
-type HRTab = "kanban" | "new_job" | "interviews" | "analytics" | "notifications" | "review" | "sourcing" | "suggestions" | "campaigns";
+type HRTab = "kanban" | "new_job" | "interviews" | "analytics" | "notifications" | "review" | "sourcing" | "suggestions" | "campaigns" | "referrals";
 
 // ثبت آگهی فقط برای نقش‌های مدیریت آگهی (همان JOB_MANAGER_ROLES بک‌اند)؛ مصاحبه‌کننده این تب را نمی‌بیند
 const JOB_MANAGER_ROLES = ["Admin", "HR_Manager"];
@@ -25,6 +26,7 @@ const TABS: { value: HRTab; label: string; managersOnly?: boolean }[] = [
   { value: "suggestions", label: "استعدادهای پیشنهادی", managersOnly: true },
   { value: "sourcing", label: "جذب استعداد", managersOnly: true },
   { value: "campaigns", label: "کمپین‌ها", managersOnly: true },
+  { value: "referrals", label: "معرفی کارکنان" },
   { value: "review", label: "بررسی گروهی", managersOnly:true },
   { value: "new_job", label: "ثبت آگهی", managersOnly: true },
   { value: "interviews", label: "مصاحبه‌های امروز" },
@@ -87,7 +89,7 @@ export default function HRDashboard() {
           بورد کانبان فرآیند استخدام، و دسترسی سریع به فرم‌های ارزیابی مصاحبه‌های امروز.
         </p>
 
-        <div className={["sourcing","campaigns"].includes(activeTab) ? "hidden" : "mb-8 flex min-w-0 flex-col gap-2 sm:max-w-lg"}>
+        <div className={["sourcing","campaigns","referrals"].includes(activeTab) ? "hidden" : "mb-8 flex min-w-0 flex-col gap-2 sm:max-w-lg"}>
           <label htmlFor="job-select" className="text-xs font-semibold text-slate-600 dark:text-slate-300">
             آگهی شغلی
           </label>
@@ -153,6 +155,7 @@ export default function HRDashboard() {
 
         <section role="tabpanel" id={`hr-panel-${activeTab}`} aria-labelledby={`hr-tab-${activeTab}`} tabIndex={0}>
         {activeTab === "kanban" && <KanbanBoard key={activeJobId} jobId={activeJobId} />}
+        {activeTab === "referrals" && <Suspense fallback={<p role="status">در حال بارگذاری…</p>}><Referrals key={viewer?.id}/></Suspense>}
         {activeTab === "suggestions" && canManageJobs && <Suspense fallback={<p>در حال بارگذاری…</p>}>
           <SuggestedTalent key={activeJobId} jobId={activeJobId} scope={viewer?.tenant_id + "/" + viewer?.id} />
         </Suspense>}

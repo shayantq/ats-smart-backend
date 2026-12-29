@@ -47,6 +47,8 @@ from app.routers import (
 from app.tasks.mentions import mention_dispatcher
 from app.routers import invitations
 from app.routers import campaigns
+from app.routers import referrals
+from app.routers import referral_rewards
 from app.routers import campaign_mail
 
 logging.basicConfig(level=logging.INFO)
@@ -105,6 +107,8 @@ app.add_middleware(TenantContextMiddleware)
 
 app.include_router(invitations.router, prefix=settings.API_V1_PREFIX)
 app.include_router(campaigns.router, prefix=settings.API_V1_PREFIX)
+app.include_router(referrals.router, prefix=settings.API_V1_PREFIX)
+app.include_router(referral_rewards.router, prefix=settings.API_V1_PREFIX)
 app.include_router(campaign_mail.router, prefix=settings.API_V1_PREFIX)
 app.include_router(health.router, prefix=settings.API_V1_PREFIX)
 app.include_router(auth.router, prefix=f"{settings.API_V1_PREFIX}/auth")

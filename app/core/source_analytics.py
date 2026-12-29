@@ -41,8 +41,9 @@ BASE = """
 WITH apps AS (
  SELECT id,candidate_id AS person,created_at AS ts,job_id,current_status AS state,
    CASE WHEN lower(trim(source))=ANY(CAST(:channels AS text[])) THEN lower(trim(source)) ELSE 'unknown' END AS channel,
-   source_metadata->>'pool_member'='true' AS assisted
- FROM applications WHERE tenant_id=:t
+   source_metadata->>'pool_member'='true' AS assisted,
+   EXISTS(SELECT FROM verified_referral_sources r WHERE r.tenant_id=:t AND r.application_id=a.id) AS verified
+ FROM applications a WHERE tenant_id=:t
 ), origins AS (
  SELECT o.import_id,o.person_id AS person,o.registered,o.created_at AS ts,o.merged,i.pool_id
  FROM recruitment_origins o JOIN sourcing_imports i ON i.id=o.import_id AND i.tenant_id=o.tenant_id
@@ -77,8 +78,12 @@ WITH apps AS (
  WHERE f.ts>=:lo AND f.ts<:hi AND (:job IS NULL OR o.person IS NOT NULL)
  UNION ALL
  SELECT k.kind,k.channel,a.ts,a.id,a.person,true,a.state,NULL,false,false,a.assisted
- FROM scoped a CROSS JOIN LATERAL (VALUES ('application',a.origin),('direct',a.channel)) k(kind,channel)
+ FROM scoped a CROSS JOIN LATERAL (VALUES ('application',a.origin),
+   ('direct',CASE WHEN a.verified THEN 'referral' ELSE a.channel END)) k(kind,channel)
  WHERE a.ts>=:lo AND a.ts<:hi
+ UNION ALL
+ SELECT 'verified','referral',ts,id,person,true,state,NULL,false,false,assisted FROM scoped
+ WHERE verified AND ts>=:lo AND ts<:hi
  UNION ALL
  SELECT 'import','linkedin',i.created_at,i.id,o.person,o.registered,i.state,i.kind,
  o.import_id IS NOT NULL,o.merged,false
@@ -107,6 +112,7 @@ METRICS = {
     "pool_hires": "kind='application' AND assisted AND state='Hired'",
     "submitted": "kind='direct'",
     "submitted_hires": "kind='direct' AND state='Hired'",
+    "verified_referrals": "kind='verified'",
     "imports": "kind='import'",
     "accepted": "kind='import' AND accepted",
     "merges": "kind='import' AND merged",

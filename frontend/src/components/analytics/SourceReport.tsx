@@ -73,19 +73,20 @@ export default function SourceReport({ jobId }: { jobId?: string }) {
               درخواست‌ها بر پایه تاریخ ثبت در بازه و نتیجه فعلی، به اولین منبع جذب نسبت داده می‌شوند.
               ستون ارسال مستقیم، منبع ثبت‌شده روی خود درخواست را نشان می‌دهد.
               سهم استخر مربوط به عضویت دارای رضایت معتبر هنگام ثبت درخواست است.
+              معرفی معتبر فقط انتساب قطعی است. منبع اولیهٔ فرد با معرفی تغییر نمی‌کند.
               {filters.pool_id && " فیلتر استخر سوابق افراد دارای عضویت یا ورودی در آن استخر را بررسی می‌کند. سهم استخر می‌تواند از هر استخر فعال سازمان باشد."}
               {jobId && " در نمای آگهی فقط افراد دارای درخواست برای همین آگهی شمارش می‌شوند."}
             </p>
             <div className="overflow-x-auto">
               <table className="w-full whitespace-nowrap text-right text-xs">
                 <thead><tr>{["منبع", "افراد جدید", "متقاضی", "تبدیل به متقاضی", "درخواست", "استخدام",
-                  "نرخ استخدام", "ارسال مستقیم", "عضویت‌ها", "درخواست از استخر", "استخدام از استخر"]
+                  "نرخ استخدام", "ارسال مستقیم", "معرفی معتبر", "عضویت‌ها", "درخواست از استخر", "استخدام از استخر"]
                   .map(title => <th scope="col" className="p-2" key={title}>{title}</th>)}</tr></thead>
                 <tbody>{report.data.items.map(row => (
                   <tr key={row.source} className="border-t border-rule">
                     <th scope="row" className="p-2">{channels[row.source] ?? channels.unknown}</th>
                     {[num(row.candidates), num(row.applicants), rate(row.application_rate), num(row.applications),
-                      num(row.hires), rate(row.hire_rate), num(row.submitted), num(row.memberships),
+                      num(row.hires), rate(row.hire_rate), num(row.submitted), num(row.verified_referrals ?? 0), num(row.memberships),
                       num(row.pool_applications), num(row.pool_hires)]
                       .map((value, i) => <td className="p-2" key={i}>{value}</td>)}
                   </tr>

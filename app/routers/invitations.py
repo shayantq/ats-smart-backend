@@ -125,4 +125,4 @@ async def decide(
             raise service.invalid()
         body.extend(chunk)
     async with transaction(db), system_scope(db):
-        return await service.respond(db, user, body.decode("ascii"), action)
+        return await service.respond(db, user, body.decode("ascii"), action, request.headers.get("X-Referral-Code"))

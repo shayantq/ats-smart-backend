@@ -22,13 +22,14 @@ async def record_transition(db: AsyncSession, application: Application, actor: U
         new_status=target,
     )
     db.add(history)
-    if target != ApplicationStatus.REJECTED.value:
-        application.current_status = target
-        return
-
     # تریگر فقط رویداد همین تراکنش و تغییر واقعی وضعیت را با هم می‌پذیرد.
     await db.flush()
-    await db.execute(text("SELECT set_config('app.rejection_event',:event,true)"), {"event": str(history.id)})
+    await db.execute(
+        text("SELECT set_config('app.referral_history',:event,true),set_config('app.rejection_event',:reject,true)"),
+        {"event": str(history.id), "reject": str(history.id) if target == ApplicationStatus.REJECTED.value else ""},
+    )
     application.current_status = target
     await db.flush()
-    await db.execute(text("SELECT set_config('app.rejection_event','',true)"))
+    await db.execute(
+        text("SELECT set_config('app.referral_history','',true),set_config('app.rejection_event','',true)")
+    )

@@ -21,10 +21,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.cache import delete_cached, get_cached_json, set_cached_json
 from app.core.config import settings
-from app.core.deps import get_current_session_id, get_current_user
+from app.core.deps import get_current_session_id, get_session_user
 from app.core.limiter import limiter
 from app.core.notification_service import notify_new_user_registered
 from app.core.privacy import PRIVACY_NOTICE_VERSION
+from app.core.referral_attribution import registration
 from app.core.queue import enqueue_task
 from app.core.security import (
     create_access_token,
@@ -172,6 +173,9 @@ async def register_user(
             await db.commit()
     else:
         db.add(new_user)
+        if payload.referral_code:
+            await db.flush()
+            await registration(db, new_user, payload.referral_code)
         await db.commit()
     await db.refresh(new_user)
 
@@ -219,7 +223,8 @@ async def login_user(
     user = result.scalar_one_or_none()
 
     # Bcrypt در Thread Pool (بدون قفل کردن سرور) و با زمان یکسان برای ایمیل ناموجود — بنگرید security.py
-    if not await verify_login_password_async(payload.password, user.password_hash if user else None):
+    verified = await verify_login_password_async(payload.password, user.password_hash if user else None)
+    if not verified or user is None or not user.is_active or user.anonymized_at is not None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="ایمیل یا گذرواژه نادرست است.",
@@ -327,7 +332,7 @@ async def refresh_access_token(
     summary="خروج: ابطال نشست همین دستگاه",
 )
 async def logout(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_session_user),
     session_id: str = Depends(get_current_session_id),
 ) -> Response:
     try:
@@ -347,7 +352,7 @@ async def logout(
     summary="فهرست دستگاه‌ها و نشست‌های فعال کاربر (مرورگر، سیستم‌عامل، IP، موقعیت، آخرین فعالیت)",
 )
 async def get_my_sessions(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_session_user),
     session_id: str = Depends(get_current_session_id),
 ) -> SessionListResponse:
     try:
@@ -363,7 +368,7 @@ async def get_my_sessions(
     tags=["Auth"],
     summary="خروج از یک دستگاه دیگر (Force Logout): ابطال فوری نشست و Refresh Token آن",
 )
-async def revoke_my_session(session_id: str, current_user: User = Depends(get_current_user)) -> Response:
+async def revoke_my_session(session_id: str, current_user: User = Depends(get_session_user)) -> Response:
     """
     Refresh Token آن نشست فوراً در فهرست سیاه Redis می‌رود: نوسازی بعدی همان دستگاه → 401 و access_token
     فعلی‌اش هم در درخواست بعدی رد می‌شود. نشست کاربر دیگر یا ناموجود → 404.
@@ -384,7 +389,7 @@ async def revoke_my_session(session_id: str, current_user: User = Depends(get_cu
     tags=["Auth"],
     summary="اطلاعات کاربر لاگین‌شده (شناسه، ایمیل، نقش)",
 )
-async def get_me(current_user: User = Depends(get_current_user)) -> CurrentUserResponse:
+async def get_me(current_user: User = Depends(get_session_user)) -> CurrentUserResponse:
     """فقط با access_token معتبر؛ بدون توکن یا با توکن نامعتبر/منقضی → 401."""
     return CurrentUserResponse(
         user_id=current_user.id, email=current_user.email, role=current_user.role, tenant_id=current_user.tenant_id

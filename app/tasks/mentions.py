@@ -79,6 +79,7 @@ async def mention_dispatcher():
 
     from app.tasks.campaign_delivery import dispatch_campaigns
     from app.tasks.invitations import dispatch_invitations
+    from app.tasks.referrals import dispatch_referrals, dispatch_progress, dispatch_probation
 
     handlers = (
         dispatch_once,
@@ -88,6 +89,9 @@ async def mention_dispatcher():
         dispatch_matching,
         dispatch_campaigns,
         dispatch_invitations,
+        dispatch_referrals,
+        dispatch_progress,
+        dispatch_probation,
     )
     tasks = [asyncio.create_task(relay(fn)) for fn in handlers]
     try:

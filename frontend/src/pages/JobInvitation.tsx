@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from "../services/apiClient";
+import {referralHint} from "../services/referralHint";
 
 type Offer = { organization: string; title: string; description: string; skills: string[]; expires_at: string };
 const outcomes = {
@@ -16,7 +17,7 @@ export default function JobInvitation({ token, account }: { token: string; accou
   const [error,setError] = useState("");
   const [busy,setBusy] = useState(false);
   const post = <T,>(action: string) => apiRequest<T>("/job-invitations/"+action+"/", {
-    method:"POST", headers:{"Content-Type":"text/plain"}, body:token, cache:"no-store", referrerPolicy:"no-referrer",
+    method:"POST", headers:{"Content-Type":"text/plain",...(action==="accept"&&referralHint()?{"X-Referral-Code":referralHint()!.code}:{})}, body:token, cache:"no-store", referrerPolicy:"no-referrer",
   });
   const result = useQuery({queryKey:["invitation-review",account],queryFn:()=>post<Offer>("review"),
     retry:false, gcTime:0, refetchOnWindowFocus:false, enabled:!done});
@@ -25,8 +26,8 @@ export default function JobInvitation({ token, account }: { token: string; accou
     setBusy(true);
     setError("");
     try {
-      await post(action);
-      setDone(outcomes[action]);
+      const result=await post<{referral_message?:string}>(action);
+      setDone(outcomes[action]+(result?.referral_message?" "+result.referral_message:""));
     } catch {
       setError("نتیجه تأیید نشد. ممکن است دعوت منقضی یا قبلاً استفاده شده باشد. پورتال خود را بررسی کنید.");
     } finally {setBusy(false);}
