@@ -7,6 +7,7 @@ from pathlib import Path
 spec = importlib.util.spec_from_file_location(
     "capacity_observe", Path(__file__).resolve().parents[2] / "dev/capacity_observe.py"
 )
+assert spec and spec.loader
 observer = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(observer)
 
@@ -45,6 +46,7 @@ def test_counter_reader_tolerates_missing_optional_cgroup_file(tmp_path):
 def test_resource_summary_does_not_publish_p95_for_small_samples():
     path = Path(__file__).resolve().parents[2] / "dev/capacity_report.py"
     report_spec = importlib.util.spec_from_file_location("capacity_report", path)
+    assert report_spec and report_spec.loader
     report = importlib.util.module_from_spec(report_spec)
     report_spec.loader.exec_module(report)
     assert report.distribution([None])["median"] is None

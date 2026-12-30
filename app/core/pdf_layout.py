@@ -1,5 +1,6 @@
 """استخراج صفحه‌ای با شاهد هندسی؛ بدون لاگ‌کردن محتوای سند."""
 
+from typing import TypedDict, Protocol, runtime_checkable
 import hashlib
 import math
 import re
@@ -265,7 +266,30 @@ def record_in_margin(block, next_blocks):
     )
 
 
-def extract_pdf(content):
+class TableResult(Protocol):
+    tables: list
+
+
+@runtime_checkable
+class ImagePage(Protocol):
+    def get_image_info(self) -> list[dict]: ...
+
+
+@runtime_checkable
+class TablePage(Protocol):
+    def find_tables(self) -> TableResult: ...
+
+
+class Extraction(TypedDict):
+    version: int
+    file_sha256: str
+    raw_text: str
+    pages: list[dict]
+    warnings: list[str]
+    status: str
+
+
+def extract_pdf(content: bytes) -> Extraction:
     try:
         document = fitz.open(stream=content, filetype="pdf")
     except Exception:
@@ -275,7 +299,8 @@ def extract_pdf(content):
     with document:
         if document.needs_pass:
             raise ValueError("encrypted_pdf")
-        for index, page in enumerate(document):
+        for index in range(document.page_count):
+            page = document.load_page(index)
             rotation = page.rotation
             # مختصات در فضای crop با rotation صفر گزارش می‌شوند؛ فایل ورودی تغییر نمی‌کند.
             page.set_rotation(0)
@@ -289,6 +314,8 @@ def extract_pdf(content):
             if not useful:
                 clips = [box]
             else:
+                if not isinstance(page, ImagePage):
+                    raise RuntimeError("image_detection_unavailable")
                 for image in page.get_image_info():
                     area = fitz.Rect(image["bbox"]) & box
                     if area.is_empty:
@@ -301,7 +328,7 @@ def extract_pdf(content):
                         clips.append(area)
             regions = []
             for clip in clips:
-                region = dict(bbox=rect(clip), status="pending")
+                region: dict[str, object] = dict(bbox=rect(clip), status="pending")
                 regions.append(region)
                 tick = time.perf_counter()
                 try:
@@ -313,8 +340,8 @@ def extract_pdf(content):
                             for w in group
                             if not any(
                                 normalize(w["text"]) == normalize(n["text"])
-                                and (fitz.Rect(w["bbox"]) & fitz.Rect(n["bbox"])).get_area()
-                                > min(fitz.Rect(w["bbox"]).get_area(), fitz.Rect(n["bbox"]).get_area()) * 0.4
+                                and abs(fitz.Rect(w["bbox"]) & fitz.Rect(n["bbox"]))
+                                > min(abs(fitz.Rect(w["bbox"])), abs(fitz.Rect(n["bbox"]))) * 0.4
                                 for n in native
                             )
                         ]
@@ -333,6 +360,8 @@ def extract_pdf(content):
             tables = []
             if native:
                 try:
+                    if not isinstance(page, TablePage):
+                        raise RuntimeError("table_detection_unavailable")
                     for table in page.find_tables().tables:
                         tables.append(
                             dict(
@@ -413,7 +442,7 @@ def extract_pdf(content):
     raw = "\n\n".join("\n".join(b["text"] for b in p["blocks"] if not b.get("excluded_reason")) for p in pages).strip()
     if not raw:
         raise ValueError("no_readable_text")
-    return dict(
+    return Extraction(
         version=EXTRACTION_VERSION,
         file_sha256=hashlib.sha256(content).hexdigest(),
         raw_text=raw,

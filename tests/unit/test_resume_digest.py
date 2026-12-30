@@ -8,7 +8,7 @@ import pytest
 from app.core.config import Settings
 from app.core.structured_resume import build_structured
 from app.model_inference.budget import PromptBudget
-from app.model_inference.resume_digest import ResumeDigestBuilder, cache_key
+from app.model_inference.resume_digest import Digest, ResumeDigestBuilder, cache_key
 from app.model_inference.resume_normalization import PageSpan, normalize_spans
 from dev.resume_digest_measure import _distribution, measure_sample
 from dev.resume_record_score import HumanReference, score_records
@@ -29,6 +29,11 @@ def test_normalization_preserves_technical_terms_and_offsets():
         assert char == raw[origin.offset] == span.text[origin.span_offset] == chr(origin.codepoint)
         assert (origin.page, origin.bbox) == (span.page, span.bbox)
     assert normalize_spans([PageSpan(1, "\ue001", font="SymbolPack")], icon_fonts=("symbol*",)).text == ""
+
+
+def require_digest(value: Digest | None) -> Digest:
+    assert value is not None
+    return value
 
 
 def _document():
@@ -67,7 +72,7 @@ def test_digest_levels_reconcile_coverage_preserve_records_and_reverse_edits():
     def measure(text, limit=6000):
         return PromptBudget(len(text), 0, limit, "estimate")
 
-    l0, l1, l2 = [builder.build(level, measure, cap=35) for level in range(3)]
+    l0, l1, l2 = [require_digest(builder.build(level, measure, cap=35)) for level in range(3)]
     assert l0.text == builder.normalized.text == builder.normalized.restore_original() == raw
     assert l0.edits == ()
     assert l0.coverage["layout_fallback"] == 0
@@ -87,6 +92,7 @@ def test_digest_levels_reconcile_coverage_preserve_records_and_reverse_edits():
     assert len(l2.omitted_by_record) == 2
     assert l2.unassigned_omitted > 0
     reduced = builder.build(2, lambda text: measure(text, 800), cap=35)
+    assert reduced is not None
     assert reduced.unassigned_omitted > 0
     assert reduced.unassigned_carried + reduced.unassigned_omitted == l0.coverage["unassigned"]
     assert "Synthetic Example" in reduced.text
@@ -98,17 +104,20 @@ def test_shared_cap_retention_increases_with_budget_and_preserves_short_input():
     builder = ResumeDigestBuilder(raw, structured, layout)
     assert Settings.model_fields["RESUME_DIGEST_DESCRIPTION_CAP"].default is None
     limits = list(range(350, 2501, 50))
-    results = [builder.build(2, lambda text: PromptBudget(len(text), 0, limit, "exact")) for limit in limits]
+    results = [
+        require_digest(builder.build(2, lambda text: PromptBudget(len(text), 0, limit, "exact"))) for limit in limits
+    ]
     percentages = [result.retained_pct for result in results]
     assert percentages == sorted(percentages)
     assert results[0].unassigned_omitted > 0 and results[-1].unassigned_omitted == 0
     assert all(not result.budget.over_by for result in results)
     limit = 1150
-    assert builder.build(0, lambda text: PromptBudget(len(text), 0, limit, "exact")).budget.over_by
+    assert require_digest(builder.build(0, lambda text: PromptBudget(len(text), 0, limit, "exact"))).budget.over_by
     assert results[limits.index(limit)].budget.prompt_tokens / limit >= 0.9
     assert all(result.restore_normalized() == builder.normalized.text for result in results)
     short = "مهارت‌ها\nC++ و C#"
     digest = ResumeDigestBuilder(short, {}, None).build(2, lambda text: PromptBudget(len(text), 0, 1000, "exact"))
+    assert digest is not None
     assert digest.text == short and digest.edits == () and digest.retained_pct == 100
 
 
@@ -137,6 +146,7 @@ def test_duplicate_titles_use_distinct_evidence_ranges_and_keep_both_ids(with_la
     builder = ResumeDigestBuilder(raw, structured, layout)
     for level in range(3):
         digest = builder.build(level, lambda text: PromptBudget(len(text), 0, 1000, "exact"), cap=0)
+        assert digest is not None
         assert digest.record_ids == ("activity-1", "activity-2")
         assert digest.coverage["ambiguous_attribution"] == 0
         assert digest.text.count("Software Engineer") == 2

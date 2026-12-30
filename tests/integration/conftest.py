@@ -21,6 +21,7 @@ Skip می‌شوند — مگر TEST_DB_REQUIRED=1 تنظیم شده باشد (�
 نشست‌های ورود (app/core/sessions.py) روی یک Redis حافظه‌ای واقعی‌نما (fakeredis) جدا برای هر تست‌اند.
 """
 
+from collections.abc import Iterator
 import asyncio
 import os
 import subprocess
@@ -77,7 +78,7 @@ async def _run_on_maintenance_db(server_url: URL, sql: str) -> None:
 
 
 @pytest.fixture(scope="session")
-def test_database_url() -> str:
+def test_database_url() -> Iterator[str]:
     server_url = make_url(os.environ.get("TEST_DATABASE_URL") or settings.DATABASE_URL)
     test_db_name = f"{server_url.database or 'ats'}_test_{uuid.uuid4().hex[:8]}"
     test_url = server_url.set(database=test_db_name)

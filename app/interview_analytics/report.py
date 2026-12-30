@@ -5,8 +5,12 @@ from dataclasses import dataclass, replace
 import re
 
 from .sources import number
+from .fusion import FusionResult
 
-VERSION = "descriptive-v1"
+from typing import Literal
+
+ReportVersion = Literal["descriptive-v1"]
+VERSION: ReportVersion = "descriptive-v1"
 
 
 @dataclass(frozen=True)
@@ -182,15 +186,20 @@ def _detect(fusion, rules, sync, ref, lang):
             a, v = records.get(seg["audio_id"]), records.get(seg["video_id"])
             valid_a = _valid(a, "audio", start, end)
             valid_v = _valid(v, "video", start, end)
-            low = valid_a and a.get("quality") == "low_audio_quality"
-            poor = valid_v and v["quality"] == "insufficient_visual_data"
+            low = valid_a and a is not None and a.get("quality") == "low_audio_quality"
+            poor = valid_v and v is not None and v["quality"] == "insufficient_visual_data"
             if low:
                 add(AUDIO, [a])
-            if valid_a and a.get("quality") == "ok":
+            if valid_a and a is not None and a.get("quality") == "ok":
                 coverage["audio"] += end - start
                 for pid in sorted(set(seg["pause_ids"])):
                     p = records.get(pid)
-                    if _valid(p, "pause", start, end) and p.get("supported") is True and _track(p)[1:] == _track(a)[1:]:
+                    if (
+                        p is not None
+                        and _valid(p, "pause", start, end)
+                        and p.get("supported") is True
+                        and _track(p)[1:] == _track(a)[1:]
+                    ):
                         add(PAUSE, [p, a], pid)
                 change = a.get("change") or {}
                 prev = records.get(change.get("previous_id"))
@@ -199,6 +208,7 @@ def _detect(fusion, rules, sync, ref, lang):
                     prev
                     and number(delta)
                     and abs(delta) >= rules[LEVEL.code].delta_db
+                    and prev is not None
                     and _valid(prev, "audio", prev.get("start_ms"), a["start_ms"])
                     and prev["end_ms"] == a["start_ms"]
                     and _track(prev) == _track(a)
@@ -208,9 +218,9 @@ def _detect(fusion, rules, sync, ref, lang):
                     and abs(a["rms_dbfs"] - prev["rms_dbfs"] - delta) < 1e-6
                 ):
                     add(LEVEL, [prev, a], a["id"])
-            if valid_v and v["confidence"] > 0:
+            if valid_v and v is not None and v["confidence"] > 0:
                 coverage["video"] += end - start
-            if poor:
+            if poor and v is not None:
                 add(VIDEO, [v])
                 if v.get("face_status") == "no_face":
                     add(FACE, [v])
@@ -218,6 +228,8 @@ def _detect(fusion, rules, sync, ref, lang):
                 sync == "synchronized"
                 and low
                 and poor
+                and a is not None
+                and v is not None
                 and (start, end, a["id"], v["id"]) in overlaps
                 and all(
                     r["source"].get("track_id")
@@ -254,7 +266,12 @@ def _detect(fusion, rules, sync, ref, lang):
     return sorted(tags, key=lambda t: (t["start_ms"], t["end_ms"], t["code"])), coverage
 
 
-def build_report(fusion, *, recording_ref, language="fa", minimum_ms=None, level_db=6):
+class InterviewReport(FusionResult):
+    tags: list[dict]
+    summary: dict
+
+
+def build_report(fusion, *, recording_ref, language="fa", minimum_ms=None, level_db=6) -> InterviewReport:
     """شناسه ضبط باید داخلی و غیرمحرمانه باشد. ورودی فقط از مسیر تایید شده Fusion پذیرفته شود."""
     if language not in ("fa", "en") or not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", recording_ref):
         raise ValueError("invalid_report_options")
@@ -321,4 +338,12 @@ def build_report(fusion, *, recording_ref, language="fa", minimum_ms=None, level
         fusion_version=fusion["analysis_version"],
         rules={k: dict(min_ms=r.min_ms, delta_db=r.delta_db) for k, r in rules.items()},
     )
-    return {**fusion, "analysis_version": VERSION, "tags": tags, "summary": summary}
+    return InterviewReport(
+        analysis_version=VERSION,
+        tags=tags,
+        summary=summary,
+        timeline=fusion["timeline"],
+        evidence=fusion["evidence"],
+        module_quality=fusion["module_quality"],
+        quality_confidence=fusion["quality_confidence"],
+    )

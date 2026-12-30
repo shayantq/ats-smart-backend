@@ -22,7 +22,7 @@ from app.core.tenancy import TenantContext, context_from_token, use_tenant_conte
 from app.db.session import AsyncSessionLocal
 from app.interview_media.analysis import recording_query, unavailable
 from app.interview_media.rooms import has_consent
-from app.interview_analytics.report import VERSION
+from app.interview_analytics.report import VERSION, ReportVersion
 from app.models import Application, Candidate, Interview, InterviewAnalytics, User
 from app.schemas.interview_analytics import public_report
 
@@ -42,7 +42,7 @@ class Ready(BaseModel):
     event_type: Literal["INTERVIEW_ANALYTICS_READY"] = "INTERVIEW_ANALYTICS_READY"
     version: Literal[1] = 1
     interview_id: UUID
-    analysis_version: Literal[VERSION]
+    analysis_version: ReportVersion
     completed_at: datetime
 
 
@@ -52,7 +52,7 @@ class Status(BaseModel):
     event_type: Literal["INTERVIEW_ANALYTICS_STATUS"] = "INTERVIEW_ANALYTICS_STATUS"
     version: Literal[1] = 1
     interview_id: UUID
-    analysis_version: Literal[VERSION]
+    analysis_version: ReportVersion
     status: Literal["processing", "failed"]
     updated_at: datetime
 
@@ -202,7 +202,7 @@ async def deliver(socket, token, tenant, seen, hint=None):
                 )
             )
             row = (await db.execute(query)).mappings().one_or_none()
-            if not row or unavailable(row) or status_event(tenant, row[model]) != hint:
+            if not row or unavailable(row) or status_event(tenant, row[model.__name__]) != hint:
                 return
         await asyncio.wait_for(socket.send_json(hint.model_dump(mode="json")), 5)
         seen.append(hint.event_id)

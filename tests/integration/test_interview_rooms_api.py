@@ -89,6 +89,7 @@ async def test_screen_publication_only_for_bound_room_members(
         body = joined.json()
         claims = verifier.verify(body["token"])
         assert claims.identity == f"{role}-{member.id.hex}"
+        assert claims.video is not None and claims.video.can_publish_sources is not None
         assert claims.video.room == body["room_id"]
         assert set(claims.video.can_publish_sources) == {"camera", "microphone", "screen_share"}
         assert body["state"]["consent_status"] == "pending"

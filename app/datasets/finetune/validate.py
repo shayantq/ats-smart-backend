@@ -115,7 +115,7 @@ def validate_dataset(directory: Path, tokenizer: Tokenizer, max_tokens: int, tol
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="python -m app.datasets.finetune.validate", description=__doc__.split("\n")[1]
+        prog="python -m app.datasets.finetune.validate", description=(__doc__ or "").split("\n")[1]
     )
     parser.add_argument("directory", type=Path)
     parser.add_argument("--tokenizer", required=True, help="همان tokenizer.json که دیتاست با آن ساخته شده")

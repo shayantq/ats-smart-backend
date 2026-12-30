@@ -16,7 +16,7 @@ SCHEMA = {
 
 
 def _client(handler, **overrides) -> ChatCompletionsClient:
-    params = {"base_url": "http://llm.test/v1/", "model": "test-model", "api_key": "secret-key"}
+    params: dict = {"base_url": "http://llm.test/v1/", "model": "test-model", "api_key": "secret-key"}
     params.update(overrides)
     return ChatCompletionsClient(transport=httpx.MockTransport(handler), **params)
 

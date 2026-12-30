@@ -40,6 +40,28 @@ async def ranked(job_id: UUID, actor: Manager, db: DB):
             raise HTTPException(404, "آگهی فعال پیدا نشد.")
         items = await suggestions(db, job_id)
         output = []
+        # نشانی پرونده فقط در نشست محدود مدیر و برای همان عضویت رتبه‌بندی‌شده خوانده می‌شود.
+        links = {}
+        if items:
+            rows = await db.execute(
+                text(
+                    """SELECT m.id, p.id AS pool_id, p.name
+                    FROM talent_pool_members m JOIN talent_pools p
+                      ON (m.tenant_id,m.pool_id)=(p.tenant_id,p.id)
+                    WHERE m.tenant_id=:t AND m.id=ANY(CAST(:members AS uuid[]))
+                      AND m.removed_at IS NULL AND p.archived_at IS NULL
+                    UNION ALL
+                    SELECT s.id,p.id,p.name FROM sourced_candidates s JOIN talent_pools p
+                      ON (s.tenant_id,s.pool_id)=(p.tenant_id,p.id)
+                    WHERE s.tenant_id=:t AND s.id=ANY(CAST(:sources AS uuid[])) AND p.archived_at IS NULL"""
+                ),
+                dict(
+                    t=actor.tenant,
+                    members=[i.member_id for i in items if i.member_id],
+                    sources=[i.sourced_id for i in items if i.sourced_id],
+                ),
+            )
+            links = {r.id: dict(id=r.id, pool_id=r.pool_id, name=r.name) for r in rows}
         async with system_scope(db):
             args = dict(t=actor.tenant, j=job_id, v=job.revision)
             history = (await db.execute(text(STATUS + " ORDER BY created_at DESC LIMIT 100"), args)).mappings().all()
@@ -56,6 +78,7 @@ async def ranked(job_id: UUID, actor: Manager, db: DB):
                         sourced_id=item.sourced_id,
                         name=target[0],
                         rank=item.rank,
+                        membership=links.get(item.sourced_id or item.member_id),
                         score=item.score,
                         transferable_skills=item.evidence.get("transferable_skills", []),
                         evidence=item.evidence,

@@ -4,7 +4,7 @@ import TrackerTab from "../components/candidate/TrackerTab";
 import OffersTab from "../components/candidate/OffersTab";
 import InterviewsTab from "../components/candidate/InterviewsTab";
 
-type CandidateTab = "profile" | "tracker" | "offers" | "interviews";
+export type CandidateTab = "profile" | "tracker" | "offers" | "interviews";
 
 const TABS: { value: CandidateTab; label: string }[] = [
   { value: "profile", label: "پروفایل" },
@@ -13,8 +13,9 @@ const TABS: { value: CandidateTab; label: string }[] = [
   { value: "interviews", label: "مصاحبه‌ها" },
 ];
 
-export default function CandidatePortal() {
-  const [activeTab, setActiveTab] = useState<CandidateTab>("profile");
+export default function CandidatePortal({route}:{route?:CandidateTab}) {
+  const [localTab, setActiveTab] = useState<CandidateTab>("profile");
+  const activeTab = route ?? localTab;
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   function navigateTabs(event: KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -32,7 +33,7 @@ export default function CandidatePortal() {
   return (
     <div className="editorial-shell">
       <div className="min-w-0">
-        <p className="editorial-label mb-2">مسیر شغلی شما</p>
+        {!route && <><p className="editorial-label mb-2">مسیر شغلی شما</p>
         <h1 className="mb-2 text-display text-ink">پورتال کارجو</h1>
         <p className="reading-copy mb-8 text-muted">
           پروفایلت را کامل کن، وضعیت درخواست‌هایت را شفاف پیگیری کن و به پیشنهادهای شغلی پاسخ بده.
@@ -59,9 +60,9 @@ export default function CandidatePortal() {
               {tab.label}
             </button>
           ))}
-        </div>
+        </div></>}
 
-        <section role="tabpanel" id={`candidate-panel-${activeTab}`} aria-labelledby={`candidate-tab-${activeTab}`} tabIndex={0} className="min-w-0">
+        <section role={route ? undefined : "tabpanel"} id={`candidate-panel-${activeTab}`} aria-labelledby={route ? undefined : `candidate-tab-${activeTab}`} tabIndex={0} className="min-w-0">
         {activeTab === "profile" && <ProfileTab />}
         {activeTab === "tracker" && <TrackerTab />}
         {activeTab === "offers" && <OffersTab />}

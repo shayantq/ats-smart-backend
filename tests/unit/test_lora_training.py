@@ -60,7 +60,8 @@ def test_resume_requires_a_checkpoint_and_unchanged_dataset(dataset, tmp_path):
     with pytest.raises(ValueError, match="checkpoint"):
         prepare_run(config, resume=True)
     (config.output_dir / "checkpoints" / "checkpoint-10").mkdir(parents=True)
-    assert prepare_run(config, resume=True).endswith("checkpoint-10")
+    resumed = prepare_run(config, resume=True)
+    assert resumed is not None and resumed.endswith("checkpoint-10")
     with (dataset / "train.jsonl").open("a", encoding="utf-8") as handle:
         handle.write("\n")
     with pytest.raises(ValueError, match="دیتاست"):
@@ -220,7 +221,7 @@ def test_real_finalization_evaluates_frozen_adapter_without_training(dataset, tm
         )
     )
     adapter = apply_lora(copy.deepcopy(base), LoraSettings())
-    adapter.save_pretrained(checkpoint, save_embedding_layers=False)
+    adapter.save_pretrained(str(checkpoint), save_embedding_layers=False)
     transformers.TrainerState(
         global_step=50,
         max_steps=1032,
@@ -301,7 +302,7 @@ def test_resumed_tensorboard_hides_only_abandoned_steps(tmp_path):
     pytest.importorskip("tensorboard")
     from torch.utils.tensorboard import SummaryWriter
     from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
-    from transformers.integrations import TensorBoardCallback
+    from transformers.integrations.integration_utils import TensorBoardCallback
 
     logs, checkpoint = tmp_path / "logs", tmp_path / "checkpoint"
     checkpoint.mkdir()
@@ -315,6 +316,7 @@ def test_resumed_tensorboard_hides_only_abandoned_steps(tmp_path):
     trainer = SimpleNamespace(callback_handler=SimpleNamespace(callbacks=[callback]))
     writer = resume_tensorboard_writer(trainer, str(checkpoint), logs)
     assert callback.tb_writer is writer
+    assert writer is not None
     writer.add_scalar("train/loss", 0.04, 510)
     writer.close()
     accumulator.Reload()
@@ -373,6 +375,11 @@ def test_real_adapter_training_export_and_reload_leave_base_weights_frozen(tmp_p
         assert torch.allclose(model(input_ids=ids).logits, reloaded(input_ids=ids).logits, atol=1e-6)
 
 
+def _gradient(parameter):
+    assert parameter.grad is not None
+    return parameter.grad.clone()
+
+
 @pytest.mark.parametrize("normalizer", [None, 32])
 def test_answer_only_logits_preserve_loss_and_every_adapter_gradient(normalizer):
     from training.lora.data import PadCollator
@@ -404,7 +411,7 @@ def test_answer_only_logits_preserve_loss_and_every_adapter_gradient(normalizer)
     selected = PadCollator(0, answer_logits_only=True)(features)
     reference_loss = model(**full, **extra).loss
     reference_loss.backward()
-    gradients = {name: p.grad.clone() for name, p in model.named_parameters() if p.requires_grad}
+    gradients = {name: _gradient(p) for name, p in model.named_parameters() if p.requires_grad}
     model.zero_grad(set_to_none=True)
     result = model(**selected, **extra)
     result.loss.backward()
@@ -485,7 +492,9 @@ def test_progress_eta_counts_only_steps_executed_after_resume(monkeypatch, capsy
     monkeypatch.setattr(train.time, "perf_counter", lambda: next(timestamps))
     monkeypatch.setattr(torch.cuda, "max_memory_allocated", lambda: 0)
     callback = train._progress_callback(30)
-    callback.on_train_begin(None, SimpleNamespace(global_step=10), None)
+    from unittest.mock import Mock
+
+    callback.on_train_begin(Mock(), Mock(global_step=10), Mock())
     callback.on_log(None, SimpleNamespace(global_step=11), None, logs={"loss": 0.12})
     log = json.loads(capsys.readouterr().out)
     assert log["step"] == 11 and log["s_per_step"] == 40.0
@@ -551,9 +560,11 @@ def test_runtime_guard_is_checked_between_accumulation_microsteps(tmp_path, monk
     cache_checks = []
     monkeypatch.setattr(torch.cuda, "empty_cache", lambda: cache_checks.append(True))
     callback = train._progress_callback(30, tmp_path)
-    callback.on_step_begin(None, None, None)
-    callback.on_substep_end(None, None, None)
-    callback.on_prediction_step(None, None, None)
+    from unittest.mock import Mock
+
+    callback.on_step_begin(Mock(), Mock(), Mock())
+    callback.on_substep_end(Mock(), Mock(), Mock())
+    callback.on_prediction_step(Mock(), Mock(), Mock())
     assert checks == [tmp_path, tmp_path, tmp_path]
     assert cache_checks == [True]
 
@@ -585,9 +596,7 @@ def test_discarding_unused_logits_preserves_loss_and_all_adapter_gradients(norma
     extra = {} if normalizer is None else {"num_items_in_batch": torch.tensor(normalizer)}
     loss = model(input_ids=ids, labels=labels, **extra).loss
     loss.backward()
-    gradients = {
-        name: parameter.grad.clone() for name, parameter in model.named_parameters() if parameter.requires_grad
-    }
+    gradients = {name: _gradient(parameter) for name, parameter in model.named_parameters() if parameter.requires_grad}
     model.zero_grad(set_to_none=True)
     model = discard_unused_training_logits(model)
     output = model(input_ids=ids, labels=labels, **extra)
@@ -618,7 +627,8 @@ def test_legacy_checkpoint_keeps_native_kernel_policy_and_rejects_switch_on_resu
     manifest["config"]["train"].pop("kernel_backend")
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     (config.output_dir / "checkpoints" / "checkpoint-10").mkdir(parents=True)
-    assert prepare_run(config, resume=True).endswith("checkpoint-10")
+    resumed = prepare_run(config, resume=True)
+    assert resumed is not None and resumed.endswith("checkpoint-10")
     different = replace(config, train=replace(config.train, kernel_backend="liger_bf16"))
     with pytest.raises(ValueError, match="پیکربندی"):
         prepare_run(different, resume=True)

@@ -65,3 +65,17 @@ checkpoint-*/
 
 # تنظیمات محلی سرویس استنتاج؛ نمونهٔ بدون راز قابل ثبت است.
 /inference/*.env
+
+# خروجی‌های محلی بررسی رابط کاربری و ابزارهای مرورگر
+/.playwright-mcp/
+/.agents/skills/
+/docs/ats-ui/FINAL_SCREENSHOTS/
+/frontend/*.tsbuildinfo
+/docs/ats-ui/**/*.png
+/docs/ats-ui/**/*.jpg
+/docs/ats-ui/**/*.jpeg
+/docs/ats-ui/**/*.webp
+/docs/ats-ui/**/*.zip
+*.sqlite3
+*.sqlite
+*.db

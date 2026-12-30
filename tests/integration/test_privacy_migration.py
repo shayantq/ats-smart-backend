@@ -34,6 +34,7 @@ async def _alembic(database_url: str, *command: str) -> tuple[int, str]:
         stderr=asyncio.subprocess.STDOUT,
     )
     output, _ = await process.communicate()
+    assert process.returncode is not None
     return process.returncode, output.decode("utf-8", errors="replace")
 
 
@@ -44,6 +45,7 @@ async def _row(connection: asyncpg.Connection, ids: dict) -> dict:
     resume = await connection.fetchrow(
         "SELECT raw_text, parsed_data::text AS parsed FROM resumes WHERE id = $1", ids["resume"]
     )
+    assert candidate is not None and resume is not None
     return {**dict(candidate), **dict(resume)}
 
 
@@ -97,7 +99,9 @@ async def test_migration_encrypts_legacy_pii_and_downgrade_restores_it(legacy_da
         for column, value in encrypted.items():
             assert value.startswith(FERNET_PREFIX), column
         assert decrypt_text(encrypted["phone"]) == "09351112233"
-        assert json.loads(decrypt_text(encrypted["parsed"])) == PARSED
+        parsed = decrypt_text(encrypted["parsed"])
+        assert parsed is not None
+        assert json.loads(parsed) == PARSED
         tokens = await connection.fetchval("SELECT search_tokens FROM resumes WHERE id = $1", ids["resume"])
         assert blind_index_token("kafka") in tokens and blind_index_token("golang") in tokens
         indexes = await _indexes(connection)

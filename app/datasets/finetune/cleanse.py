@@ -32,6 +32,7 @@ from app.core.search_query import resume_search_words
 from app.datasets.finetune.anonymize import Redactor, identity_hashes, redact_patterns, with_header_name
 from app.datasets.finetune.records import PairSource, build_record
 from app.datasets.finetune.text_clean import fingerprint_text, has_mojibake, normalize_text
+from tokenizers import Tokenizer
 from app.datasets.finetune.tokenization import DEFAULT_MAX_TOKENS, count_tokens, round_trips
 
 SCORE_BUCKET_WIDTH = 20
@@ -122,7 +123,7 @@ def has_pii_residual(record: dict[str, str], pii_hashes: set[str]) -> bool:
 
 @dataclass
 class Cleanser:
-    tokenizer: object
+    tokenizer: Tokenizer
     config: CleansingConfig = field(default_factory=CleansingConfig)
     counters: Counter = field(default_factory=Counter)
     _seen_exact: set[str] = field(default_factory=set)
@@ -163,8 +164,8 @@ class Cleanser:
         rule = _source_rejection(source, self.config)
         text = normalize_text(source.resume_text) if rule is None else ""
         rule = rule or _text_rejection(text, self.config)
-        if rule:
-            self._reject(rule)
+        if rule or source.score_ai is None:
+            self._reject(rule or "missing_score")
             return None
         identity = with_header_name(source.identity, text)
         redactor = Redactor.for_identity(identity)

@@ -18,6 +18,7 @@ import re
 from sqlalchemy import Float, Text, and_, func, or_
 from sqlalchemy.dialects.postgresql import ARRAY, array
 from sqlalchemy.sql.elements import ColumnElement
+from sqlalchemy.orm import InstrumentedAttribute
 
 # جداکننده‌ی عملگرهای منطقی: با فاصله از دو طرف احاطه شده باشند تا کلماتی
 # مثل "Andrew" یا "Orlando" به اشتباه عملگر تشخیص داده نشوند.
@@ -88,7 +89,9 @@ def resume_blind_index_condition(raw_query: str | None, search_tokens_column: Co
     return combined
 
 
-def resume_has_skill_condition(skill_analysis_column: ColumnElement, skill_name: str) -> ColumnElement:
+def resume_has_skill_condition(
+    skill_analysis_column: ColumnElement | InstrumentedAttribute, skill_name: str
+) -> ColumnElement:
     """
     شرط «این رزومه مهارت X را دارد» (بدون حساسیت به حروف بزرگ/کوچک) به شکلی که پستگرس از ایندکس GIN
     ix_resumes_skill_keys_gin استفاده کند (مایگریشن 9c4e2a7b1d35):

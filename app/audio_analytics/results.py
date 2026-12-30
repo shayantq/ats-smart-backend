@@ -7,7 +7,7 @@ from statistics import mean, pvariance
 
 from pydantic import ConfigDict, Field, model_validator
 
-from .contracts import Contract, MAX_AUDIO_SECONDS, VERSION
+from .contracts import Contract, MAX_AUDIO_SECONDS
 
 
 class Acoustics(Contract):
@@ -197,7 +197,7 @@ class Result(Contract):
             ]
         }
     )
-    version: Literal["audio-descriptive-v6", VERSION]
+    version: Literal["audio-descriptive-v6", "audio-descriptive-v7"]
     tenant_id: UUID
     interview_id: UUID
     tracks: list[TrackResult] = Field(min_length=1, max_length=32)

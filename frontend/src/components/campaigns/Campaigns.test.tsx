@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { apiRequest } from "../../services/apiClient";
-import Campaigns from "./Campaigns";
+import Campaigns, {templateIssue} from "./Campaigns";
 
 jest.mock("../../services/apiClient", () => ({ apiRequest: jest.fn() }));
 jest.mock("../../services/sourcingApi", () => ({ pools: async()=>[{id:"p",name:"استخر"}] }));
@@ -39,3 +39,29 @@ test("دستیار فقط هدف و لحن را دریافت می‌کند و پ
  expect(screen.getByLabelText("موضوع")).toHaveValue("موضوع پیشنهادی");
  expect(screen.queryByText("تأیید نهایی")).toBeNull();
 });
+
+test.each(["{{email}}", "{{ name }}", "<script>متن</script>", "<p onclick='x'>پیام</p>", "<p>متن</em>","<br>"])("رد قالب نامعتبر %s", invalid=>{
+ expect(templateIssue("دعوت", invalid)).toBeTruthy()
+})
+test("پذیرش متغیرها و قالب مجاز",()=>{
+ expect(templateIssue("خبرهای {{organization}}","<p>سلام {{name}}<br><strong>{{job}}</strong></p>")).toBe("")
+ expect(templateIssue("<b>موضوع</b>","سلام")).toBeTruthy()
+})
+test("تغییر ترکیب مخاطبان با تعداد ثابت، تأیید را متوقف می‌کند",async()=>{
+ const api=jest.mocked(apiRequest)
+ const row={id:"z",revision:1,state:"draft",version:1,content:{name:"پیش‌نویس تست",subject:"سلام",body:"متن",theme:"teal",audience:{pools:["p"],skills:[],sources:[],min_years:0,job_id:null}}}
+ const counts={total:1,registered:1,sourced:0,audience_version:"new"}
+ api.mockImplementation(async url=>{
+ if(url==="/campaigns/")return {items:[row],next:null}
+ if(url.endsWith("preview/"))return {subject:"سلام",html:"<p>متن</p>",audience:{...counts,audience_version:"old"}}
+ if(url.endsWith("audience/"))return counts
+ if(url.startsWith("/candidate-tags/"))return {items:[],next_cursor:null}
+ return []
+ })
+ render(<QueryClientProvider client={new QueryClient()}><Campaigns jobs={[]} scope="test"/></QueryClientProvider>)
+ fireEvent.click(await screen.findByText(row.content.name))
+ fireEvent.click(screen.getByText("پیش‌نمایش ایمیل"))
+ expect(await screen.findByText(/فهرست مخاطبان عوض شده/)).toBeVisible()
+ expect(screen.queryByText("تأیید محتوا و مخاطبان")).toBeNull()
+ expect(screen.getByTitle("نمونهٔ ایمیل")).toHaveAttribute("sandbox","")
+})

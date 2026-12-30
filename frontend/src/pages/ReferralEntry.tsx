@@ -43,7 +43,11 @@ export default function ReferralEntry({
         if (!invite && data.job_id) rememberReferral(data.job_id, value);
         setDetail(data);
       })
-      .catch((e) => setError(errorText(e)));
+      .catch((e) => setError(
+        e instanceof ApiError && [400, 404, 410, 422].includes(e.status)
+          ? "این پیوند معرفی معتبر نیست یا اعتبار آن تمام شده است. از فرستنده پیوند تازه بخواهید."
+          : errorText(e),
+      ));
   }, [invite, value]);
   async function respond(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();

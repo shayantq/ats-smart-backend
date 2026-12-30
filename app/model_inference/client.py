@@ -1,9 +1,10 @@
 """کلاینت async با صف محدود، مهلت سراسری و اتصال‌های قابل استفادهٔ مجدد."""
 
 import asyncio
+from collections.abc import AsyncGenerator
 import json
 import math
-from contextlib import aclosing, asynccontextmanager
+from contextlib import asynccontextmanager
 
 import httpx
 from pydantic import ValidationError
@@ -48,10 +49,20 @@ SAFE_TIMINGS = (
 )
 
 
+@asynccontextmanager
+async def _response_bytes(response: httpx.Response):
+    stream = response.aiter_bytes()
+    try:
+        yield stream
+    finally:
+        if isinstance(stream, AsyncGenerator):
+            await stream.aclose()
+
+
 async def _gateway_error(response: httpx.Response) -> InferenceError:
     """فقط کدهای ثابت قرارداد منتقل می‌شوند؛ بدنهٔ خطا ممکن است دادهٔ حساس داشته باشد."""
     body = bytearray()
-    async with aclosing(response.aiter_bytes()) as stream:
+    async with _response_bytes(response) as stream:
         async for chunk in stream:
             if len(body) + len(chunk) > 4096:
                 break
@@ -134,7 +145,7 @@ class InferenceClient:
                     if response.status_code != 200:
                         raise await _gateway_error(response)
                     body = bytearray()
-                    async with aclosing(response.aiter_bytes()) as stream:
+                    async with _response_bytes(response) as stream:
                         async for chunk in stream:
                             body.extend(chunk)
                             if len(body) > 65536:

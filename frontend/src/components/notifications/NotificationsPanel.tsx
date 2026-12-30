@@ -1,3 +1,5 @@
+import { EmptyState } from "../WorkspaceUI";
+import { Bell } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { NOTIFICATIONS_QUERY_KEY, useNotifications } from "../../hooks/useNotifications";
 import { markAllNotificationsRead, markNotificationRead } from "../../services/notificationsApi";
@@ -72,8 +74,8 @@ export default function NotificationsPanel() {
     <div>
       <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-sm font-bold text-slate-700 dark:text-slate-200">اعلان‌های تیم فنی</h2>
-          <p className="text-xs text-slate-600 dark:text-slate-300">هشدارهای سرور و گزارش‌های استقرار — به‌روزرسانی خودکار</p>
+          <h2 className="text-sm font-bold text-slate-700 dark:text-slate-200">صندوق اعلان‌ها</h2>
+          <p className="text-xs text-slate-600 dark:text-slate-300">پیام‌ها و رویدادهای حساب شما</p>
         </div>
         {unreadCount > 0 && (
           <button
@@ -95,9 +97,7 @@ export default function NotificationsPanel() {
       )}
 
       {!isLoading && !isError && notifications.length === 0 && (
-        <p className="rounded-lg border border-dashed border-slate-500 dark:border-slate-500 p-6 text-center text-sm text-slate-600 dark:text-slate-300">
-          هیچ اعلانی نیست — همه‌چیز آرام است.
-        </p>
+        <EmptyState icon={Bell} title="هنوز اعلانی ندارید."><p>اعلان‌های تازه به‌صورت خودکار اینجا نمایش داده می‌شوند.</p></EmptyState>
       )}
 
       <ul className="flex flex-col gap-3">

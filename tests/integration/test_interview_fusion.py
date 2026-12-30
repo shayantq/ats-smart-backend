@@ -53,5 +53,6 @@ async def test_descriptive_report_roundtrip(db_session, make_application):
     db_session.add(row)
     await db_session.flush()
     await db_session.refresh(row)
+    assert row.tags is not None
     assert row.tags[0]["code"] == "LOW_AUDIO_QUALITY"
     assert all(getattr(row, key) == value for key, value in payload.items())

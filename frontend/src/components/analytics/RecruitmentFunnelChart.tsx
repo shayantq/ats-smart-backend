@@ -96,9 +96,9 @@ export default function RecruitmentFunnelChart({ stages }: RecruitmentFunnelChar
   }
 
   return (
-    <div dir="ltr" className="h-80 w-full">
+    <><div dir="ltr" aria-hidden="true" className="h-80 w-full">
       <ResponsiveContainer width="100%" height="100%">
-        <FunnelChart>
+        <FunnelChart accessibilityLayer={false}>
           <Tooltip content={<FunnelTooltip />} />
           <Funnel dataKey="value" data={data} isAnimationActive={false} nameKey="name">
             {data.map((entry, index) => (
@@ -110,5 +110,13 @@ export default function RecruitmentFunnelChart({ stages }: RecruitmentFunnelChar
         </FunnelChart>
       </ResponsiveContainer>
     </div>
+    <details className="funnel-values"><summary>جدول مراحل و نرخ تبدیل</summary>
+      <table><caption className="sr-only">قیف استخدام</caption>
+        <thead><tr><th>مرحله</th><th>کارجو</th><th>نسبت به قبل</th><th>نسبت به ابتدا</th></tr></thead>
+        <tbody>{data.map((d,i)=><tr key={d.stage}><th scope="row">{d.name}</th><td>{d.value.toLocaleString("fa")}</td>
+        <td>{!i||d.conversionFromPrevious===null?"—":d.conversionFromPrevious.toLocaleString("fa")+"٪"}</td>
+        <td>{d.conversionFromFirst===null?"—":d.conversionFromFirst.toLocaleString("fa")+"٪"}</td></tr>)}</tbody>
+      </table>
+    </details></>
   );
 }

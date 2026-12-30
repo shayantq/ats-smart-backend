@@ -57,6 +57,7 @@ def test_english_soft_skills_and_tone():
 
     assert {"leadership", "teamwork", "communication", "time_management", "ownership"} <= set(skills)
     assert "led" in skills["leadership"].evidence and "mentored" in skills["leadership"].evidence
+    assert output.tone is not None
     assert output.tone.dominant in {"collaborative", "confident"}
     assert all(0 <= item.score <= 1 for item in output.soft_skills)
 
@@ -68,6 +69,7 @@ def test_persian_soft_skills_without_false_substring_matches():
     assert {"teamwork", "communication", "problem_solving"} <= skills
     # «ما» داخل «ماه» و «من» داخل «منابع» شمرده نمی‌شوند
     individual = run_soft_skills_agent("منابع انسانی ماهانه", None).tone
+    assert individual is not None
     assert individual.individual == 0 and individual.collaborative == 0
 
 
@@ -75,6 +77,7 @@ def test_passive_voice_ratio():
     output = run_soft_skills_agent(
         "The system was designed by the team. Reports were generated. I built the API.", None
     )
+    assert output.tone is not None
     assert output.tone.passive_voice_ratio == pytest.approx(0.67, abs=0.01)
 
 
@@ -132,10 +135,12 @@ def test_score_combines_base_engine_bonus_and_bounded_penalty():
     )
 
     assert honest.matching.validation_penalty == 0 and honest.matching.soft_skill_bonus > 0
+    assert honest.matching.base_score is not None
     assert honest.matching.score == pytest.approx(
         honest.matching.base_score + honest.matching.soft_skill_bonus, abs=0.02
     )
     assert inflated.matching.validation_penalty == supervisor.VALIDATION_MAX_PENALTY  # سقف جریمه
+    assert inflated.matching.score is not None and inflated.matching.base_score is not None
     assert inflated.matching.score < inflated.matching.base_score
     assert set(honest.matching.components) == {
         "skill_match",
@@ -146,6 +151,7 @@ def test_score_combines_base_engine_bonus_and_bounded_penalty():
         "secondary_keywords_match",
     }
     for analysis in (honest, inflated):
+        assert analysis.matching.score is not None
         assert 0 <= analysis.matching.score <= 100
         assert analysis.matching.soft_skill_bonus <= supervisor.SOFT_SKILL_MAX_BONUS
 

@@ -12,6 +12,7 @@ class Strict(BaseModel):
 
 class Segment(Strict):
     pools: list[UUID] = Field(min_length=1)
+    tags: list[UUID] = Field(default_factory=list)
     skills: list[str] = Field(default_factory=list)
     min_years: float = Field(default=0, ge=0, le=100, allow_inf_nan=False)
     sources: list[str] = Field(default_factory=list)
@@ -66,6 +67,7 @@ class Edit(Draft):
 
 
 class Transition(Strict):
+    audience_version: str | None = Field(default=None, pattern="^[0-9a-f]{64}$")
     revision: int = Field(ge=1)
     scheduled_at: AwareDatetime | None = None
 

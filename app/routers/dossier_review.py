@@ -45,10 +45,13 @@ async def compare_dossiers(
     for application, resume in selected:
         reviewed = await review_state(db, application.id, user)
         parsed = reviewed["effective_parsed"]
+        if not isinstance(parsed, dict):
+            raise ValueError("invalid_review_state")
         profile = parsed.get("_evidence_analysis") or {}
         state = public_state(resume.processing_state) or {}
         complete = (
-            state.get("status") == "succeeded"
+            bool(parsed)
+            and state.get("status") == "succeeded"
             and (parsed.get("_extraction") or {}).get("status") != "partial"
             and not parsed.get("_review_warning")
         )
@@ -83,7 +86,9 @@ async def create_batch(
 ):
     selected = await selection(db, body.application_ids)
     first = selected[0][0]
-    items = {str(identifier): dict(enqueued=False, reason="dispatch_pending") for identifier in body.application_ids}
+    items: dict[str, dict[str, str | int | bool]] = {
+        str(identifier): dict(enqueued=False, reason="dispatch_pending") for identifier in body.application_ids
+    }
     batch = DossierReanalysisBatch(
         tenant_id=first.tenant_id, actor_id=user.id, job_id=first.job_id, payload={"items": dict(items)}
     )

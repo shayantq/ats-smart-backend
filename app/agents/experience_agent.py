@@ -16,7 +16,7 @@
 
 import re
 
-from app.agents.schema import ExperienceAgentOutput, ExperienceEntry, Flag, Overlap
+from app.agents.schema import ExperienceAgentOutput, ExperienceEntry, Flag, Overlap, Severity
 from app.agents.text_signals import extract_claimed_total_years, extract_skill_year_claims
 from app.core.experience_analyzer import (
     _SHAMSI_TO_GREGORIAN_OFFSET,
@@ -43,7 +43,7 @@ def _gregorian(year: int | None) -> int | None:
     return year + _SHAMSI_TO_GREGORIAN_OFFSET if year < _SHAMSI_YEAR_THRESHOLD else year
 
 
-def _flag(code: str, severity: str, message: str, evidence: str | None = None) -> Flag:
+def _flag(code: str, severity: Severity, message: str, evidence: str | None = None) -> Flag:
     return Flag(code=code, severity=severity, message=message, evidence=evidence, source=AGENT_NAME)
 
 
@@ -69,15 +69,17 @@ def run_experience_agent(raw_text: str, parsed_data: dict | None, signals: dict 
             )
         )
 
-    valid = [entry for entry in entries if entry.is_valid and entry.start_year_gregorian is not None]
-    total_years = _merge_intervals_and_sum_years([(e.start_year_gregorian, e.end_year_gregorian) for e in valid])
+    valid = [
+        (e, e.start_year_gregorian, e.end_year_gregorian)
+        for e in entries
+        if e.is_valid and e.start_year_gregorian is not None and e.end_year_gregorian is not None
+    ]
+    total_years = _merge_intervals_and_sum_years([(start, end) for _, start, end in valid])
 
     overlaps: list[Overlap] = []
-    for position, first in enumerate(valid):
-        for second in valid[position + 1 :]:
-            years = min(first.end_year_gregorian, second.end_year_gregorian) - max(
-                first.start_year_gregorian, second.start_year_gregorian
-            )
+    for position, (first, start, end) in enumerate(valid):
+        for second, other_start, other_end in valid[position + 1 :]:
+            years = min(end, other_end) - max(start, other_start)
             if years > 0:
                 overlaps.append(Overlap(entries=(first.index, second.index), years=float(years)))
 
@@ -99,7 +101,7 @@ def run_experience_agent(raw_text: str, parsed_data: dict | None, signals: dict 
             )
         )
 
-    for entry in valid:
+    for entry, _, _ in valid:
         title = entry.job_title or ""
         for pattern, min_years, level in _SENIORITY_TITLE_MIN_YEARS:
             if pattern.search(title):
@@ -116,9 +118,9 @@ def run_experience_agent(raw_text: str, parsed_data: dict | None, signals: dict 
 
     # بیشترین تعداد شغل هم‌زمان در هر سال (بازه‌ها [شروع، پایان))
     if valid:
-        years_range = range(min(e.start_year_gregorian for e in valid), max(e.end_year_gregorian for e in valid))
+        years_range = range(min(start for _, start, _ in valid), max(end for _, _, end in valid))
         peak = max(
-            (sum(1 for e in valid if e.start_year_gregorian <= year < e.end_year_gregorian) for year in years_range),
+            (sum(1 for _, start, end in valid if start <= year < end) for year in years_range),
             default=0,
         )
         if peak > _MAX_CONCURRENT_ROLES:

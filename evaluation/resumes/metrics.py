@@ -1,5 +1,6 @@
 """محاسبهٔ قطعی؛ مقادیر رزومه هرگز وارد گزارش نمی‌شوند."""
 
+from typing import TypedDict
 import math
 import unicodedata
 from collections import Counter
@@ -33,6 +34,21 @@ def prf(tp, fp, fn):
 
 def signature(record):
     return (record.kind, tuple(sorted((k, str(norm(v))) for k, v in record.fields.items() if v is not None)))
+
+
+class ScoreReport(TypedDict):
+    fields: dict
+    records: dict
+    omissions: int
+    unsupported_records: int
+    unmatched_predictions: int
+    incorrect_linkage: int
+    linkage: dict
+    duplicates: int
+    dates: dict
+    evidence: dict
+    unknown: dict
+    per_field: dict
 
 
 def score(expected, predicted):
@@ -110,7 +126,7 @@ def score(expected, predicted):
                     fp += 1
                     add(b.kind + "." + k, p=1)
     counts = Counter(signature(x) for x in predicted)
-    return dict(
+    return ScoreReport(
         fields=prf(tp, fp, fn),
         records=prf(exact, len(predicted) - exact, len(expected) - exact),
         omissions=len(expected) - len(left),

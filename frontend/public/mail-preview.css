@@ -1,0 +1,6 @@
+html{color-scheme:light;background:#fff;color:#162338;font:16px/2 Tahoma,Arial,sans-serif}
+body{margin:0;--accent:#0f766e}
+.indigo{--accent:#4338ca}
+section{padding:20px;border-top:5px solid var(--accent);white-space:pre-wrap;overflow-wrap:anywhere}
+section>strong{color:var(--accent)}
+p,h2{margin-block:8px}

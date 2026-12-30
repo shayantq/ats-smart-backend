@@ -81,7 +81,7 @@ def _print_summary(result, output: dict) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="python -m app.genai.poc", description=__doc__.split("\n")[1])
+    parser = argparse.ArgumentParser(prog="python -m app.genai.poc", description=(__doc__ or "").split("\n")[1])
     parser.add_argument("--resume", required=True, type=Path, help="فایل رزومه: PDF، DOCX یا TXT")
     parser.add_argument("--job", required=True, type=Path, help="آگهی شغلی به‌صورت JSON")
     parser.add_argument("--count", type=int, default=6)

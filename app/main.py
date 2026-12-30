@@ -31,6 +31,7 @@ from app.routers import (
     health,
     internal,
     interviews,
+    pool_crm,
     talent_pools,
     pool_consent,
     interview_rooms,
@@ -120,6 +121,7 @@ app.include_router(resumes.router, prefix=f"{settings.API_V1_PREFIX}/resumes")
 app.include_router(candidates.router, prefix=f"{settings.API_V1_PREFIX}/candidates")
 app.include_router(candidate_crm.router, prefix=settings.API_V1_PREFIX)
 app.include_router(interviews.router, prefix=f"{settings.API_V1_PREFIX}/interviews")
+app.include_router(pool_crm.router, prefix=f"{settings.API_V1_PREFIX}/talent-pools")
 app.include_router(talent_pools.router, prefix=f"{settings.API_V1_PREFIX}/talent-pools")
 app.include_router(linkedin.router, prefix=f"{settings.API_V1_PREFIX}/integrations/linkedin")
 app.include_router(sourcing.router, prefix=settings.API_V1_PREFIX)

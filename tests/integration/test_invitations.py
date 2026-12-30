@@ -61,6 +61,11 @@ async def test_isolation_and_uncertain_delivery(flow, monkeypatch):
         outsider.tenant_id = company.id
         other = auth_headers(outsider)
     assert (await client.get(base + "suggested-talent/", headers=other)).status_code == 404
+    ranked = await client.get(base + "suggested-talent/", headers=hr)
+    assert ranked.status_code == 200
+    member = ranked.json()["items"][0]["membership"]
+    assert member["id"] == str(args["m"])
+    assert member["name"] and member["pool_id"]
     await sql(data, "UPDATE talent_matching_grants SET invitations=false")
     assert (await send()).status_code == 409
     await sql(data, "UPDATE talent_matching_grants SET invitations=true")

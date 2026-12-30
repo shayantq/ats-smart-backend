@@ -44,9 +44,14 @@ def llm_output_json_schema(question_count: int | None = None) -> dict:
         return node
 
     result = inline(schema)
+    if not isinstance(result, dict):
+        raise ValueError("invalid_question_schema")
     if question_count is not None:
-        result["properties"]["questions"]["minItems"] = question_count
-        result["properties"]["questions"]["maxItems"] = question_count
+        properties = result.get("properties")
+        questions = properties.get("questions") if isinstance(properties, dict) else None
+        if not isinstance(questions, dict):
+            raise ValueError("invalid_questions_field")
+        questions.update(minItems=question_count, maxItems=question_count)
     return result
 
 

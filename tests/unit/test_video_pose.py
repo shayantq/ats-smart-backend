@@ -13,7 +13,7 @@ from app.video_analytics.sampling import Sample, SamplingError  # noqa: E402
 
 
 def skeleton(shift=0):
-    points = [None] * 33
+    points = [SimpleNamespace(presence=0, visibility=0) for _ in range(33)]
     for i, x, y in [(11, 120, 25), (12, 80, 25), (15, 150, 50), (16, 50, 50), (23, 110, 75), (24, 90, 75)]:
         points[i] = SimpleNamespace(x=(x + shift) / 200, y=y / 100, presence=1, visibility=1)
     return points

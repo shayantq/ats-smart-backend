@@ -13,7 +13,7 @@ test.describe("فرم ورود", () => {
 
     await expect(page.getByRole("alert")).toHaveText("ایمیل یا رمز عبور نادرست است.");
     await expect(page.getByRole("button", { name: "ورود" })).toBeEnabled();
-    await expect(page.getByRole("heading", { name: "داشبورد کارشناس منابع انسانی" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "بورد کانبان" })).toHaveCount(0);
   });
 
   test("فیلدهای خالی: مرورگر پیش از ارسال جلوی فرم را می‌گیرد", async ({ page }) => {

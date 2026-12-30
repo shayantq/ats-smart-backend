@@ -23,8 +23,9 @@ test("کاربر HR با توکن معتبر مستقیم به داشبورد HR
   });
   renderWithProviders(<App />);
 
-  expect(await screen.findByRole("heading", { name: "داشبورد کارشناس منابع انسانی" })).toBeInTheDocument();
-  expect(screen.getByRole("tab", { name: "بورد کانبان" })).toHaveAttribute("aria-selected", "true");
+  expect(await screen.findByRole("heading", { name: "بورد کانبان" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "بورد کانبان" })).toHaveAttribute("aria-current", "page");
+  await userEvent.click(screen.getByLabelText(/حساب کاربری/));
   expect(screen.getByText("hr@example.com")).toBeInTheDocument();
 
   await userEvent.setup().click(screen.getByRole("button", { name: "خروج" }));
@@ -88,7 +89,7 @@ test("لینک ایمیل هشدار (?view=sessions) مستقیم صفحه‌ی
   renderWithProviders(<App />);
 
   expect(await screen.findByRole("heading", { name: "نشست‌های فعال" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "بازگشت" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("link", { name: "بازگشت" })).toHaveAttribute("href", "/jobs");
   window.history.pushState({}, "", "/");
 });
 

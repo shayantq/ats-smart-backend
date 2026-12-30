@@ -110,7 +110,12 @@ def audio_clock(source, decoded_samples):
 
 
 def transcribe_words(
-    model, audio: np.ndarray, speech_mask: np.ndarray, batched: bool = False, batch_size: int = 4, observe=None
+    model,
+    audio: np.ndarray | WaveSlices,
+    speech_mask: np.ndarray,
+    batched: bool = False,
+    batch_size: int = 4,
+    observe=None,
 ):
     """28-second ownership regions with one-second context on each side.
 
@@ -423,6 +428,7 @@ def analyze(
 
 
 def main():
+    spec_path = None
     try:
         spec_path = Path(sys.argv[1])
         spec = json.loads(spec_path.read_text(encoding="utf-8"))
@@ -438,7 +444,7 @@ def main():
             spec_path.with_name("speech-audit.json").write_text(json.dumps(speech, allow_nan=False), encoding="utf-8")
     except Exception as error:
         # Native library exceptions can contain paths and transcript fragments.
-        if "spec_path" in locals():
+        if spec_path is not None:
             spec_path.with_name("error.json").write_text(
                 json.dumps({"exception_class": type(error).__name__}), encoding="utf-8"
             )

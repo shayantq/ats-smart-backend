@@ -66,7 +66,13 @@ class UpperBodyTracker:
 
         # بدون اتصال مکانی دو شانه، مختصات فعلی معتبر است ولی سرعت قابل محاسبه نیست.
         continuous = False
-        if center is not None and self.anchor is not None:
+        if (
+            center is not None
+            and left is not None
+            and right is not None
+            and span is not None
+            and self.anchor is not None
+        ):
             old_span, old_axis, shape = self.anchor
             continuous = (
                 shape == (width, height)
@@ -94,10 +100,10 @@ class UpperBodyTracker:
                 continue
             wrist["relative_speed_px_s"] = None
             shoulder = body["shoulder_center"]
-            if wrist["delta_px"] is not None and shoulder and shoulder["delta_px"] is not None:
+            if seconds is not None and wrist["delta_px"] is not None and shoulder and shoulder["delta_px"] is not None:
                 relative = np.subtract(wrist["delta_px"], shoulder["delta_px"])
                 wrist["relative_speed_px_s"] = float(np.linalg.norm(relative)) / seconds
-        if center is not None:
+        if center is not None and left is not None and right is not None and span is not None:
             self.previous = points
             self.last_ms = timestamp_ms
             self.anchor = span, right - left, (width, height)

@@ -50,6 +50,7 @@ def test_loss_is_only_on_assistant_tokens(tokenizer):
     record = _record()
     encoded = encode_record(tokenizer, record, 4096)
     prompt = prompt_ids(tokenizer, record)
+    assert encoded is not None
     labels, ids = encoded["labels"], encoded["input_ids"]
     assert len(labels) == len(ids)
     assert labels[: len(prompt)] == [IGNORE_INDEX] * len(prompt)
@@ -67,7 +68,9 @@ def test_prompt_ends_with_the_assistant_header(tokenizer):
 
 def test_long_records_are_dropped_and_counted_not_truncated(tokenizer):
     short, long = _record(), _record(extra=" توضیح" * 400)
-    limit = len(encode_record(tokenizer, short, 100_000)["input_ids"]) + 5
+    short_record = encode_record(tokenizer, short, 100_000)
+    assert short_record is not None
+    limit = len(short_record["input_ids"]) + 5
     assert encode_record(tokenizer, long, limit) is None
     split = encode_split(tokenizer, [short, long, short], limit)
     assert split.dropped_too_long == 1

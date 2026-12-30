@@ -7,7 +7,9 @@ import pytest
 from app.interview_analytics import FusionConfig, fuse
 
 
-def audio(start=0, end=3, offset=0, quality="ok", rms=0):
+def audio(
+    start: float = 0, end: float = 3, offset: float | None = 0, quality="ok", rms: float | None = 0
+) -> dict[str, list[dict]]:
     window = dict(start_sec=start, end_sec=end, quality=quality, snr_db=20, rms_dbfs=rms, acoustics=None)
     return dict(
         tracks=[
@@ -22,7 +24,7 @@ def audio(start=0, end=3, offset=0, quality="ok", rms=0):
     )
 
 
-def frame(t, offset=0, missing=False):
+def frame(t, offset: float | None = 0, missing=False) -> dict:
     return dict(
         timestamp_ms=t,
         timeline_ms=None if offset is None else t + offset,
@@ -40,7 +42,7 @@ def frame(t, offset=0, missing=False):
     )
 
 
-def stream(*rows, cap=100):
+def stream(*rows, cap: float | None = 100) -> list[dict]:
     return [{"samples": list(rows)}, {"summary": dict(frames_sampled=len(rows), visual_quality=dict(confidence=cap))}]
 
 

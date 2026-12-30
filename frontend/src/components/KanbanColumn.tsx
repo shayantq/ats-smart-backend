@@ -1,3 +1,4 @@
+import { Inbox } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ComponentProps } from "react";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import ApplicationCard from "./ApplicationCard";
@@ -38,12 +39,12 @@ export default function KanbanColumn({status,label,applications,draggedApplicati
   return <div ref={column} role="region" aria-label={label} data-testid={`kanban-column-${status}`}
     onFocusCapture={event=>{const control=(event.target as HTMLElement).closest<HTMLElement>('[data-move-id]');if(control)setFocused(control.dataset.moveId??null)}}
     onBlurCapture={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null))setFocused(null)}}
-    onDragOver={event=>{event.preventDefault();setIsOver(true)}} onDragLeave={()=>setIsOver(false)}
+    onDragOver={event=>{event.preventDefault();setIsOver(true)}} onDragLeave={e=>{if(!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)))setIsOver(false)}}
     onDrop={event=>{event.preventDefault();setIsOver(false);onDropOnColumn(status)}}
-    className={`flex w-[17rem] shrink-0 flex-col rounded border p-3 sm:w-[19rem] ${isOver?'border-slate-500 bg-wash':'border-rule bg-wash'}`}>
-    <div className="mb-4 flex items-center justify-between gap-2 border-b border-rule pb-3"><h2 className="text-sm font-semibold leading-7 text-ink">{label}</h2><span data-testid="column-count" className="text-caption text-muted">{typeof total==='number'?total:`${applications.length} بارگذاری‌شده`}</span></div>
+    data-over={isOver&&!!draggedApplicationId} data-empty={!applications.length&&!hasMore} className={`pipeline-stage flex w-[17rem] shrink-0 flex-col rounded border p-3 sm:w-[19rem] ${isOver?'border-slate-500 bg-wash':'border-rule bg-wash'}`}>
+    <div className="stage-head mb-4 flex items-center justify-between gap-2 border-b border-rule pb-3"><h2 className="text-sm font-semibold leading-7 text-ink">{label}</h2><span data-testid="column-count" className="text-caption text-muted">{typeof total==='number'?total:`${applications.length} بارگذاری‌شده`}</span></div>
     <div ref={viewport} data-virtual-viewport={status} tabIndex={0} aria-label={`فهرست ${label}`} className="h-[min(60dvh,560px)] min-h-[180px] overflow-y-auto overscroll-contain">
-      {applications.length===0 && <p className="py-8 text-caption text-muted">کارتی در این مرحله نیست</p>}
+      {applications.length===0 && <p className="stage-empty text-caption text-muted"><Inbox size={20} aria-hidden/>کارتی در این مرحله نیست</p>}
       <div role="list" aria-label={`کارت‌های ${label}`} style={{height:virtual.getTotalSize(),position:'relative',width:'100%'}}>
         {rows.map(row=>{const application=applications[row.index];return <div key={row.key} role="listitem" aria-posinset={row.index+1} aria-setsize={typeof total==='number'?total:-1} data-index={row.index} ref={virtual.measureElement} style={{position:'absolute',top:0,left:0,width:'100%',transform:`translateY(${row.start}px)`,paddingBottom:8}}>
           <ApplicationCard application={application} isDragging={draggedApplicationId===application.application_id} onDragStart={onDragStart} onDragEnd={onDragEnd} {...controls.get(application.application_id)} />
@@ -51,6 +52,6 @@ export default function KanbanColumn({status,label,applications,draggedApplicati
       </div>
     </div>
     {loadError && <p role="alert" className="text-caption text-red-700 dark:text-red-300">دریافت صفحهٔ بعد ناموفق بود.</p>}
-    {hasMore ? <button onClick={onLoadMore} disabled={fetching} className="mt-2 border border-slate-500 px-2 py-2 text-caption">{fetching?'در حال دریافت…':loadError?'تلاش مجدد':'بارگذاری بیشتر'}</button> : <p className="mt-2 text-caption text-muted">پایان فهرست</p>}
+    {hasMore ? <button onClick={onLoadMore} disabled={fetching} className="mt-2 border border-slate-500 px-2 py-2 text-caption">{fetching?'در حال دریافت…':loadError?'تلاش مجدد':'بارگذاری بیشتر'}</button> : null}
   </div>;
 }

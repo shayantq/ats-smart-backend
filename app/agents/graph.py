@@ -22,7 +22,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import lru_cache, partial
-from typing import Annotated, Any, Callable, TypedDict
+from typing import Annotated, Any, Callable, Required, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
@@ -41,10 +41,10 @@ _AGENT_EXECUTOR = ThreadPoolExecutor(max_workers=6, thread_name_prefix="resume-a
 
 
 class PipelineState(TypedDict, total=False):
-    file_bytes: bytes
-    filename: str
+    file_bytes: Required[bytes]
+    filename: Required[str]
     job_context: dict | None
-    started_at: float
+    started_at: Required[float]
     raw_text: str
     parsed_data: dict | None
     signals: dict  # سیگنال‌های متنی مشترک چند عامل — یک‌بار در توزیع (app/agents/text_signals.py)
@@ -86,6 +86,8 @@ def _agent_node(name: str, run: Callable) -> Callable:
         start = _elapsed_ms(state)
         error = None
         try:
+            if "raw_text" not in state:
+                raise ValueError("missing_dispatch_result")
             loop = asyncio.get_running_loop()
             payload = await asyncio.wait_for(
                 loop.run_in_executor(
@@ -95,10 +97,10 @@ def _agent_node(name: str, run: Callable) -> Callable:
             )
         except asyncio.TimeoutError:
             error = f"timeout>{settings.AGENT_TIMEOUT_SECONDS:g}s"
+            payload = {"status": "failed", "error": error}
         except Exception as exc:  # noqa: BLE001 - شکست یک عامل نباید کل گراف را متوقف کند
             # فقط نوع خطا (پیام ممکن است تکه‌ای از متن رزومه داشته باشد)
             error = type(exc).__name__
-        if error:
             payload = {"status": "failed", "error": error}
         update = {name: payload, "timings": {name: _timing(start, _elapsed_ms(state))}}
         if error:

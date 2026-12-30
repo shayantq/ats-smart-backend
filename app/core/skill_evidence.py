@@ -58,7 +58,7 @@ def extract_skills(text, structured, layout=None):
                 version = re.match(r"\s+v?(\d+(?:\.\d+){0,2})(?!\w)(?!\s*(?:years?|سال)\b)", tail)
                 # مدت اعلام‌شده فقط ادعاست؛ مدت استخراج‌شده از بازهٔ شغلی نیست.
                 years = re.search(r"(\d+(?:\.\d+)?)\s*(?:years?|سال)\b", lowered)
-                row = dict(
+                row: dict[str, object] = dict(
                     context=context,
                     activity_id=activity.get("id") if activity else None,
                     evidence=evidence(clause, layout),

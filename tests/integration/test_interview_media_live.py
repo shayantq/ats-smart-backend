@@ -88,6 +88,7 @@ async def test_real_consent_recording_encryption_and_single_event(
     for filename in ["browser-ready.json", "browser-stop", "browser-result.json"]:
         (directory / filename).unlink(missing_ok=True)
     repository = Path(__file__).resolve().parents[2]
+    assert room_name is not None
     process = subprocess.Popen(
         ["node", str(repository / "dev/interview_media_browser.cjs")],
         cwd=repository,
@@ -140,13 +141,16 @@ async def test_real_consent_recording_encryption_and_single_event(
             assert withdrawn.json()["consent_status"] == "withdrawn"
         ended = await client.post(f"{path}/end", headers=auth_headers(interviewer))
         assert ended.status_code == 200
+        interview = None
         for _ in range(30):
             async with system_scope(db_session):
                 await worker.reconcile(interview_id)
                 interview = await db_session.get(Interview, interview_id, populate_existing=True)
+                assert interview is not None
                 if interview.media_status == ("ended" if withdraw_consent else "recorded"):
                     break
             await asyncio.sleep(2)
+        assert interview is not None
         events = [
             fields
             for _, fields in await queue.xrange("interview-recordings")

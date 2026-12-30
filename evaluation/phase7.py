@@ -1,5 +1,6 @@
 """ارزیابی شفاف و قابل بازتولید؛ شکست‌ها حذف و مرجع‌های قدیمی بازنویسی نمی‌شوند."""
 
+from typing import TypedDict
 import argparse
 import copy
 import hashlib
@@ -42,6 +43,24 @@ def qualification_signature(profile, structured):
             skills=sorted({s.get("canonical", s.get("name", "")) for s in profile["skills"]}),
         )
     )
+
+
+class EvaluationReport(TypedDict):
+    version: str
+    analysis_version: str
+    reference_date: str
+    synthetic: bool
+    label_status: str
+    independent_hr_review: bool
+    production_qualified: bool
+    corpus_sha256: str
+    families: int
+    cases: int
+    metrics: dict
+    rows: list[dict]
+    out_of_scope: list
+    hr_usefulness: dict
+    fairness: dict
 
 
 def evaluate(cases=CASES):
@@ -110,7 +129,7 @@ def evaluate(cases=CASES):
                 )
     counts = {k: sum(r[k] for r in rows) for k in ["tp", "fp", "fn"]}
     tp, fp, fn = [counts[k] for k in ["tp", "fp", "fn"]]
-    return dict(
+    return EvaluationReport(
         version="phase7-diagnostic-v1",
         analysis_version=VERSION,
         reference_date=REFERENCE.isoformat(),

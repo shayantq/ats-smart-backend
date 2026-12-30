@@ -28,7 +28,7 @@ def image(level=120):
     return rng.integers(level - 25, level + 25, size=(320, 320, 3), dtype=np.uint8)
 
 
-def locate(monitor, x=0.25, origin="full"):
+def locate(monitor, x=0.25, origin: str | tuple[int, int, int] = "full"):
     mesh = [SimpleNamespace(x=0.5, y=0.5)] * 478
     mesh[5] = SimpleNamespace(x=x, y=0.25)
     mesh[6] = SimpleNamespace(x=0.75, y=0.75)
@@ -46,6 +46,7 @@ def test_strict_limit_and_no_double_counting(bad, caplog):
             assert all(row[k] is None for k in row["visual_quality"]["modules"])
     with caplog.at_level(logging.WARNING):
         summary = monitor.summary()
+        assert summary is not None
     assert summary["insufficient_frames"] == bad
     assert summary["intervals"] == int(bad > 0)
     assert summary["module_confidence"]["head_pose"] == 100 - bad
@@ -67,7 +68,9 @@ def test_partial_module_availability_and_intervals():
         if not bad:
             assert row["visual_quality"]["confidence"] == 62.5
     assert ids == [1, 1, None, 2]
-    assert monitor.summary()["module_confidence"]["facial_movement"] == 12.5
+    summary = monitor.summary()
+    assert summary is not None
+    assert summary["module_confidence"]["facial_movement"] == 12.5
 
 
 @pytest.mark.parametrize(
@@ -204,8 +207,12 @@ def test_black_and_frozen_samples_bypass_both_models_and_keep_time(capsys):
         assert row["face_status"] == row["pose_status"] == "skipped_quality"
         assert row["visual_quality"]["confidence"] == 0
         assert "camera_interruption" in row["visual_quality"]["issues"]
-    assert tracker.summary()["insufficient_frames"] == 2
-    assert tracker.summary()["intervals"] == 1
+    summary = tracker.summary()
+    assert summary is not None
+    assert summary["insufficient_frames"] == 2
+    summary = tracker.summary()
+    assert summary is not None
+    assert summary["intervals"] == 1
 
 
 def test_single_rgb_conversion_per_sample_is_not_retained(monkeypatch, capsys):
@@ -274,7 +281,9 @@ def test_no_models_never_reports_available_data(capsys):
     assert quality["issues"] == ["missing_measurements"]
     assert quality["status"] == "insufficient_visual_data"
     assert quality["modules"] == {}
-    assert quality["confidence"] == monitor.summary()["confidence"] == 0
+    summary = monitor.summary()
+    assert summary is not None
+    assert quality["confidence"] == summary["confidence"] == 0
 
 
 def test_multiple_poses_preserve_face_and_only_reset_body(capsys):
@@ -313,7 +322,9 @@ def test_blur_scope_and_overlapping_defects(global_blur):
     monitor.record(row, issues)
     assert row["facial_movement"] is None
     assert (row["upper_body"] is None) == global_blur
-    assert monitor.summary()["insufficient_frames"] == 1
+    summary = monitor.summary()
+    assert summary is not None
+    assert summary["insufficient_frames"] == 1
 
 
 @pytest.mark.parametrize("status", ["no_face", "multiple_faces", "ambiguous_face"])

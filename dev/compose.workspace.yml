@@ -1,0 +1,76 @@
+# نسخه محلی مستقل از داده‌های قبلی، همراه docker-compose.yml
+x-workspace: &workspace
+  image: ats-smart-backend:workspace
+  env_file:
+    - ./secrets/ats-local.env
+  environment:
+    DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-ats}:${POSTGRES_PASSWORD:-ats_dev_password}@postgres_db:5432/ats_workspace_local
+    REDIS_URL: redis://workspace_cache:6379/12
+    SMTP_HOST: workspace_mail
+    SMTP_PORT: "1025"
+    SMTP_USE_TLS: "false"
+    SMTP_USERNAME: ""
+    SMTP_PASSWORD: ""
+    CAMPAIGN_DELIVERY: "false"
+    GAPGPT_API_KEY: ""
+    FRONTEND_ORIGIN: http://localhost:8080
+    MEDIA_BASE_URL: http://localhost:8080/media
+services:
+  workspace_mail:
+    restart: unless-stopped
+    image: axllent/mailpit:v1.31.6
+    networks: [ats_internal, workspace_mail_ui]
+    ports: ["127.0.0.1:18025:8025"]
+  workspace_notifications:
+    restart: unless-stopped
+    <<: *workspace
+    env_file:
+      - path: .env
+        required: false
+      - ./secrets/ats-local.env
+    healthcheck:
+      disable: true
+    command: ["python", "-m", "app.worker", "notifications"]
+    networks: [ats_data, ats_cache, ats_internal]
+    depends_on: [workspace_cache, workspace_mail, postgres_db]
+  workspace_imports:
+    <<: *workspace
+    restart: unless-stopped
+    command: ["python", "-m", "app.worker", "resumes"]
+    healthcheck:
+      disable: true
+    networks: [ats_data, ats_cache, ats_internal]
+    depends_on: [workspace_cache, workspace_mail, postgres_db]
+  workspace_cache:
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    image: redis:7.4-alpine
+    networks: [ats_cache]
+    volumes: [workspace_cache_data:/data]
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+  migrate: *workspace
+  backend_api:
+    <<: *workspace
+    volumes:
+      - type: bind
+        source: ./secrets/gapgpt.env
+        target: /app/secrets/gapgpt.env
+        read_only: true
+        bind:
+          create_host_path: false
+    ports: !override ["127.0.0.1:8000:8000"]
+  worker: *workspace
+  scheduler: *workspace
+  frontend:
+    image: ats-smart-frontend:workspace
+    ports: !override ["127.0.0.1:8080:80"]
+volumes:
+  workspace_cache_data:
+    name: ${ATS_WORKSPACE_REDIS_VOLUME:-ats-smart_workspace_cache_data}
+networks:
+  workspace_mail_ui:
+    driver: bridge

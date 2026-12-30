@@ -89,7 +89,7 @@ async def test_invalid_report(db_session, interview, changes):
     db_session.add(report(interview, **changes))
     with pytest.raises(IntegrityError) as err:
         await db_session.flush()
-    assert err.value.orig.sqlstate == "23514"
+    assert getattr(err.value.orig, "sqlstate", None) == "23514"
 
 
 async def test_tenant_pair_and_uniqueness(db_session, interview, make_tenant):
@@ -99,11 +99,11 @@ async def test_tenant_pair_and_uniqueness(db_session, interview, make_tenant):
             row = report(interview)
             row.tenant_id = other.id
             db_session.add(row)
-    assert err.value.orig.sqlstate == "23503"
+    assert getattr(err.value.orig, "sqlstate", None) == "23503"
     db_session.add_all([report(interview), report(interview)])
     with pytest.raises(IntegrityError) as err:
         await db_session.flush()
-    assert err.value.orig.sqlstate == "23505"
+    assert getattr(err.value.orig, "sqlstate", None) == "23505"
 
 
 async def test_rls_without_orm_filters(db_session, interview, make_tenant):
@@ -117,7 +117,7 @@ async def test_rls_without_orm_filters(db_session, interview, make_tenant):
         with pytest.raises(DBAPIError) as err:
             async with db_session.begin_nested():
                 await db_session.execute(text("UPDATE interview_analytics SET tenant_id=:other"), {"other": other.id})
-        assert err.value.orig.sqlstate == "42501"
+        assert getattr(err.value.orig, "sqlstate", None) == "42501"
     for context in (TenantContext("tenant", tenant_id=other.id), TenantContext("candidate"), TenantContext("public")):
         with use_tenant_context(context):
             await apply_current_context(db_session)

@@ -72,6 +72,7 @@ def write_dataset(directory: Path, tokenizer_path: str, count: int = 40) -> None
     cleanser = Cleanser(load_tokenizer(tokenizer_path), CleansingConfig(max_tokens=100_000))
     cleans = [cleanser.process(sample_source(candidate_key=f"g{i}", resume_text=_variant(i))) for i in range(count)]
     assert all(cleans)
+    cleans = [c for c in cleans if c is not None]
     assignment = assign_splits([(clean.group, clean.bucket) for clean in cleans])
     manifest = {name: [] for name, _ in SPLITS}
     lines = {name: [] for name, _ in SPLITS}

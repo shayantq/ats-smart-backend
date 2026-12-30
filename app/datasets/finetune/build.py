@@ -156,7 +156,9 @@ async def build_dataset(db, options: BuildOptions) -> dict:
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(prog="python -m app.datasets.finetune.build", description=__doc__.split("\n")[1])
+    parser = argparse.ArgumentParser(
+        prog="python -m app.datasets.finetune.build", description=(__doc__ or "").split("\n")[1]
+    )
     parser.add_argument("--out", type=Path, default=Path("data/finetune"))
     parser.add_argument("--tokenizer", required=True, help="مسیر tokenizer.json مدل پایه‌ی هدف")
     parser.add_argument("--max-tokens", type=int, default=DEFAULT_MAX_TOKENS)

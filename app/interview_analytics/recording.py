@@ -61,7 +61,7 @@ def _leading_ms(local, kind):
         key = tuple(p.get(k) for k in ("first_pts", "time_base_num", "time_base_den", "file_start_us"))
         if not all(type(v) is int and -(2**63) <= v < 2**63 for v in key):
             return None
-        if (identity is not None and identity != key) or min(key[1:3]) <= 0:
+        if (identity is not None and identity != key) or p["time_base_num"] <= 0 or p["time_base_den"] <= 0:
             return None
         identity = key
         first, lead = position(p, p["first_pts"])
@@ -155,7 +155,11 @@ def fuse_recording(*, manifest: Manifest, duration_ms: int, audio=None, video_by
         start, end, error = _bounds(sync, index)
         sid = sync.segments[index].track_id if sync else None
         clock = sync.segments[index].media if sync else None
-        points = [[a.playback_ns, a.shared_ns - sync.origin_ns] for a in clock.anchors] if start is not None else []
+        points = (
+            [[a.playback_ns, a.shared_ns - sync.origin_ns] for a in clock.anchors]
+            if start is not None and sync is not None and sync.origin_ns is not None and clock is not None
+            else []
+        )
         if start is None and not reason:
             reason = "invalid_media_span"
         if index in audio_by_index:
@@ -171,7 +175,7 @@ def fuse_recording(*, manifest: Manifest, duration_ms: int, audio=None, video_by
         lead = _leading_ms(local, track.kind)
         if lead is None:
             local.limitations.add(track.kind + "_invalid_clock")
-        elif points:
+        elif points and start is not None and end is not None and error is not None:
             if index in audio_by_index:
                 actual = ms(audio_by_index[index].get("duration_sec"), 1000)
                 if actual is None or abs(actual + lead - (end - start)) > error:
@@ -209,7 +213,7 @@ def fuse_recording(*, manifest: Manifest, duration_ms: int, audio=None, video_by
                 track_id=sid,
                 start_ms=start,
                 end_ms=end,
-                duration_ms=end - start if start is not None else None,
+                duration_ms=end - start if start is not None and end is not None else None,
                 uncertainty_ms=error,
                 timing_source=clock.source if clock else None,
                 clock_points=points,
@@ -217,7 +221,7 @@ def fuse_recording(*, manifest: Manifest, duration_ms: int, audio=None, video_by
         )
         for r in local.evidence:
             r["source"].update(segment_index=index, track_id=sid, uncertainty_ms=error)
-            if start is None:
+            if start is None or end is None:
                 r["start_ms"] = r["end_ms"] = None
             elif r["end_ms"] is not None:
                 r["end_ms"] = min(end, r["end_ms"])

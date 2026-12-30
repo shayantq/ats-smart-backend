@@ -254,9 +254,15 @@ async def review(db, actor, job, *, writing=False):
             original = (
                 await db.execute(text("SELECT first_name,last_name FROM candidates WHERE id=:c"), {"c": cid})
             ).one()
-            item["profile"] = dict(
-                first_name=_decrypt_stored(original.first_name), last_name=_decrypt_stored(original.last_name)
-            )
+            # نام قبلی حساب نباید به جای مقدار حاصل از ادغام نمایش داده شود.
+            item["profile"] = {
+                key: value
+                for key, value in (
+                    ("first_name", _decrypt_stored(original.first_name)),
+                    ("last_name", _decrypt_stored(original.last_name)),
+                )
+                if value and base.get(key) == value
+            }
         records.append(item)
     blocked = len(records) != len(matches) or not records
     view: dict = dict(

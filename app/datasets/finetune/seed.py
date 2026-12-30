@@ -242,6 +242,8 @@ def _pick_kind(rng: random.Random) -> str:
 
 def _resume_for(state: SeedState, person: Person, job: Job, kind: str) -> tuple[str, dict]:
     rng = state.rng
+    if not job.skills_required:
+        raise ValueError("missing_seed_skills")
     skills = rng.sample(list(job.skills_required), rng.randint(1, len(job.skills_required)))
     skills += rng.sample(data.EXTRA_SKILLS, rng.randint(1, 5))
     positions = _positions(rng, rng.randint(1, 15))
@@ -256,8 +258,8 @@ def _application_rows(state: SeedState, candidate: Candidate, person: Person, te
     company, owner, jobs = tenant
     count = 2 if kind == "second_application" else 1
     rows = []
-    duplicate = kind == "duplicate" and state.last_pair is not None
-    for job in [state.last_pair[1]] if duplicate else rng.sample(jobs, count):
+    previous = state.last_pair if kind == "duplicate" else None
+    for job in [previous[1]] if previous is not None else rng.sample(jobs, count):
         text, analysis = _resume_for(state, person, job, kind)
         personal = {"name": f"{person.first} {person.last}", "email": person.email, "phone": person.phone}
         rows.append(

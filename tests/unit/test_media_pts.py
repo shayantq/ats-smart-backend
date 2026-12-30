@@ -9,7 +9,7 @@ from app.media_pts import position
 from app.interview_analytics.recording import playback_positions, fuse_recording
 from app.interview_analytics.report import build_report
 from app.interview_analytics.fusion import FusionConfig
-from tests.unit.test_recording_sync import state, verify, video, audio, run
+from tests.unit.test_recording_sync import state, verify, video, audio, run, playback_ms
 
 pytestmark = pytest.mark.skipif(
     not shutil.which("ffmpeg") or not shutil.which("ffprobe"), reason="ffmpeg and ffprobe required"
@@ -129,8 +129,8 @@ def test_file_seek_and_evidence(tmp_path):
     assert first["source"]["presentation"]["pts"] == 9697
     assert first["start_ms"] == 946
     assert playback_positions(result, 0) is None
-    assert playback_positions(result, 946)["playback_ms"] == pytest.approx(946.48)
-    assert playback_positions(result, 946.48)["playback_ms"] == pytest.approx(946.48)
+    assert playback_ms(result, 946) == pytest.approx(946.48)
+    assert playback_ms(result, 946.48) == pytest.approx(946.48)
     assert playback_positions(result, 1160) is None
     batches[0]["samples"][3]["presentation"]["pts"] += 200
     assert playback_positions(fuse(), 946.48) is None
@@ -138,14 +138,15 @@ def test_file_seek_and_evidence(tmp_path):
 
 def test_anchor_slope_and_inverse():
     media = state(("audio", 0, 1000), ("video", 0, 1000))
+    assert "media_clock" in media["tracks"]["T1"]
     clock = media["tracks"]["T1"]["media_clock"]
     clock["uncertainty_ns"] = 4000000
     clock["anchors"][1]["shared_ns"] += 3000000
     doc, _, _ = verify(media)
     result = run(doc)
-    assert playback_positions(result, 503)["playback_ms"] == 500
-    assert playback_positions(result, 251.5)["playback_ms"] == 250
-    assert playback_positions(result, 751.5)["playback_ms"] == 750
+    assert playback_ms(result, 503) == 500
+    assert playback_ms(result, 251.5) == 250
+    assert playback_ms(result, 751.5) == 750
 
 
 def test_untrusted_clock_cannot_enable_playback(tmp_path):

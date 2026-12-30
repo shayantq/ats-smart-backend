@@ -54,6 +54,7 @@ def test_words_containing_operator_letters_are_not_operators():
 
 def test_condition_contains_only_hashes_never_the_search_words():
     condition = resume_blind_index_condition("Python AND Django OR Flask", column("search_tokens", ARRAY(Text)))
+    assert condition is not None
     sql = str(condition.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
 
     for word in ("python", "django", "flask"):

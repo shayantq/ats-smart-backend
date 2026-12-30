@@ -75,15 +75,20 @@ def endpoint(value, reference):
     else:
         high = cls(year + 1, 1, 1) - timedelta(days=1)
 
-    def gregorian(x):
-        return x.togregorian() if isinstance(x, jdatetime.date) else x
+    def gregorian(x) -> date:
+        result = x.togregorian() if isinstance(x, jdatetime.date) else x
+        if not isinstance(result, date):
+            raise ValueError("invalid_date")
+        return result
 
     return gregorian(low), gregorian(high), "day" if day else "month" if month else "year", year
 
 
 def date_range(value, reference=None):
     reference = reference or date.today()
-    result = dict(status="unknown", source=value, start=None, end=None, ongoing=False, error_code=None)
+    result: dict[str, object] = dict(
+        status="unknown", source=value, start=None, end=None, ongoing=False, error_code=None
+    )
     if not value:
         return result
     text = normalize(value)

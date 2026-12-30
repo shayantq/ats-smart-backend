@@ -50,7 +50,7 @@ function Calendar({ report, membership }: { report: Report; membership: boolean 
     <div dir="ltr" className="flex h-36 gap-1 overflow-x-auto border-b border-rule bg-wash px-1 pt-2">
       {points.map((p, i) => <button key={p.date} title={title(p)} aria-label={title(p)} aria-pressed={i === selected}
         onFocus={() => select(i)} onClick={() => select(i)} onMouseEnter={() => select(i)}
-        className="flex min-w-3 flex-1 items-end justify-center gap-px aria-pressed:bg-slate-400/20">
+        className="flex min-w-6 flex-1 items-end justify-center gap-px aria-pressed:bg-slate-400/20">
         <span className="w-1/2 max-w-7 rounded-t bg-teal-600" style={{ height: p[a] / max * 100 + "%" }} />
         <span className="w-1/2 max-w-7 rounded-t bg-amber-500" style={{ height: p[b] / max * 100 + "%" }} />
       </button>)}

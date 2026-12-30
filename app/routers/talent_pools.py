@@ -10,6 +10,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.pool_directory import counts, directory, MEMBERS
+from sqlalchemy import text
 from app.core.deps import require_roles
 from app.core.pagination import CursorParams, paginate_by_cursor
 from app.core.talent_pools import Actor, active, change_members, pool_row, transaction
@@ -21,6 +23,8 @@ from app.schemas.talent_pools import (
     BulkMove,
     BulkRemove,
     ChangeResult,
+    DirectoryPage,
+    DirectoryQuery,
     Filters,
     MemberAdd,
     MemberFilters,
@@ -94,7 +98,31 @@ async def list_pools(db: DB, actor: Manager, filters: Annotated[PoolFilters, Que
         query = query.where(TalentPool.archived_at.is_not(None))
     if filters.name:
         query = query.where(TalentPool.name.icontains(filters.name, autoescape=True))
-    return await page(db, actor, filters, query, TalentPool.created_at, TalentPool.id)
+    result = await page(db, actor, filters, query, TalentPool.created_at, TalentPool.id)
+    result["items"] = await views(db, actor, result["items"])
+    return result
+
+
+async def views(db, actor, rows):
+    totals = await counts(db, actor, [r.id for r in rows]) if rows else {}
+    return [PoolView.model_validate(r).model_copy(update={"member_count": totals.get(r.id, 0)}) for r in rows]
+
+
+@router.post("/{pool_id}/directory/", response_model=DirectoryPage)
+async def search_members(pool_id: UUID, db: DB, actor: Manager, data: DirectoryQuery):
+    active(await pool_row(db, actor, pool_id))
+    return await directory(db, actor, pool_id, data)
+
+
+@router.get("/{pool_id}/sources/", response_model=list[str])
+async def pool_sources(pool_id: UUID, db: DB, actor: Manager):
+    active(await pool_row(db, actor, pool_id))
+    return (
+        await db.scalars(
+            text(f"SELECT DISTINCT source FROM ({MEMBERS}) d WHERE pool_id=:p ORDER BY source"),
+            dict(t=actor.tenant, p=pool_id),
+        )
+    ).all()
 
 
 @router.post("/", response_model=PoolView, status_code=201)
@@ -108,7 +136,7 @@ async def create_pool(db: DB, actor: Manager, data: PoolCreate):
 
 @router.get("/{pool_id}/", response_model=PoolView)
 async def get_pool(pool_id: UUID, db: DB, actor: Manager):
-    return await pool_row(db, actor, pool_id)
+    return (await views(db, actor, [await pool_row(db, actor, pool_id)]))[0]
 
 
 @router.patch("/{pool_id}/", response_model=PoolView)
@@ -122,7 +150,7 @@ async def patch_pool(pool_id: UUID, db: DB, actor: Manager, data: PoolPatch):
         if db.is_modified(pool):
             await db.flush()
             await db.refresh(pool)
-        return PoolView.model_validate(pool)
+        return (await views(db, actor, [pool]))[0]
 
 
 @router.delete("/{pool_id}/", status_code=204)

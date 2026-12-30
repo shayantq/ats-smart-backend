@@ -46,3 +46,17 @@ test("رمز اشتباه: پیام خطا نمایش داده می‌شود و 
   expect(getToken()).toBeNull();
   expect(store.getState().auth.isAuthenticated).toBe(false);
 });
+
+test.each([
+  [422, "قالب ایمیل را بررسی کنید"],
+  [503, "سرویس ورود موقتاً در دسترس نیست"],
+] as const)("نمایش خطای ورود برای پاسخ %i", async (status, message) => {
+  mockFetchRoutes({ "/auth/login": () => jsonResponse({}, status) });
+  const user = userEvent.setup();
+  renderWithProviders(<LoginPage />);
+  await user.type(screen.getByLabelText("ایمیل"), "hr@example.org");
+  await user.type(screen.getByLabelText("رمز عبور"), "test-only");
+  await user.click(screen.getByRole("button", { name: "ورود" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(message);
+  expect(getToken()).toBeNull();
+});

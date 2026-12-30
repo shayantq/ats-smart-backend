@@ -6,6 +6,7 @@ export interface Job {
   description: string | null;
   skills_required: string[];
   salary_range: string | null;
+  location?: string | null;
   status: string;
   created_by: string;
   created_at: string | null;

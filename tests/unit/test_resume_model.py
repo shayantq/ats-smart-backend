@@ -157,7 +157,7 @@ async def test_worker_preflight(context, monkeypatch, caplog, case):
     if case == "over_budget":
         assert calls == []
     else:
-        request = pipeline.AnalyzeRequest(resume_text=source_text, job=pipeline.JobContext(**job_context))
+        request = pipeline.AnalyzeRequest(resume_text=source_text, job=pipeline.JobContext.model_validate(job_context))
         assert calls == [request.model_dump()]
 
 
@@ -385,7 +385,8 @@ async def test_shared_cap_rejects_when_essential_content_alone_exceeds_prompt_bu
 async def test_l2_omission_hides_unsupported_model_results(context, monkeypatch, is_assigned):
     source = "synthetic resume"
     context.application.score_ai = 60
-    context.resume.processing_state = {"file_sha256": hashlib.sha256(b"synthetic").hexdigest()}
+    initial: dict[str, object] = {"file_sha256": hashlib.sha256(b"synthetic").hexdigest()}
+    context.resume.processing_state = initial
     client = AsyncMock()
     client.__aenter__.return_value.analyze = AsyncMock(return_value=response())
 
@@ -413,7 +414,9 @@ async def test_l2_omission_hides_unsupported_model_results(context, monkeypatch,
     monkeypatch.setattr(pipeline, "extract_raw_text", lambda *_args, **_kwargs: source)
     monkeypatch.setattr(pipeline, "parse_resume_text", lambda *_args, **_kwargs: SimpleNamespace(model_dump=dict))
     await worker.run_model_job(APP_ID, "synthetic.pdf", context.session, lambda _: b"synthetic")
-    assert context.resume.processing_state["metrics"]["model_score_suppressed"] == 1
+    measured = context.resume.processing_state["metrics"]
+    assert isinstance(measured, dict)
+    assert measured["model_score_suppressed"] == 1
     assert context.resume.agent_analysis["matching"]["score"] is None
     assert context.resume.agent_analysis["matching"]["matched_required_skills"] == []
     assert context.application.score_ai is None
@@ -614,6 +617,7 @@ def test_expired_worker_is_not_presented_as_live_and_internal_fields_are_hidden(
     state = worker.public_state(
         {"status": "processing", "expires_at": 0, "attempt_id": "private", "file_sha256": "private"}
     )
+    assert state is not None
     assert state["status"] == "failed"
     assert state["error_code"] == "processing_expired"
     assert "attempt_id" not in state and "file_sha256" not in state

@@ -10,11 +10,14 @@
 """
 
 import re
+from typing import TypeVar
+
+T = TypeVar("T")
 
 _HTML_TAG_PATTERN = re.compile(r"<[^>]*>")
 
 
-def strip_html_tags(value: str) -> str:
+def strip_html_tags(value: T) -> str | T:
     """هر گونه تگ HTML (از جمله <script>) را از یک رشته حذف و فضای خالی اطراف را پاک می‌کند."""
     if not isinstance(value, str):
         return value

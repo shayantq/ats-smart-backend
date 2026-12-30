@@ -11,7 +11,7 @@ from app.core.talent_pools import transaction
 from app.core.tenancy import system_scope
 from app.genai.campaigns import generate
 from app.routers.talent_pools import DB, Manager
-from app.schemas.campaigns import Draft, Edit, Idea, Transition, render
+from app.schemas.campaigns import Draft, Edit, Idea, Segment, Transition, render
 
 router = APIRouter(prefix="/campaigns", tags=["کمپین‌های جذب"])
 
@@ -19,6 +19,13 @@ router = APIRouter(prefix="/campaigns", tags=["کمپین‌های جذب"])
 @router.post("/generate/")
 async def compose(idea: Idea, actor: Manager):
     return await generate(idea, actor, get_redis_client())
+
+
+@router.post("/audience/")
+async def count_audience(data: Segment, actor: Manager, db: DB):
+    async with transaction(db), system_scope(db):
+        await service.context(db, actor.tenant, data)
+        return await service.audience(db, actor.tenant, data)
 
 
 @router.post("/preview/")
@@ -36,7 +43,14 @@ async def create(data: Draft, actor: Manager, db: DB):
 
 
 @router.get("/")
-async def listing(actor: Manager, db: DB, cursor: UUID | None = None, limit: int = Query(25, ge=1, le=100)):
+async def listing(
+    actor: Manager,
+    db: DB,
+    cursor: UUID | None = None,
+    limit: int = Query(25, ge=1, le=100),
+    search: str = Query("", max_length=160),
+    status: str = Query("", max_length=32),
+):
     condition = (
         """ AND (c.created_at,c.id)<(SELECT created_at,id FROM talent_campaigns
         WHERE tenant_id=:t AND id=:cursor)"""
@@ -46,8 +60,15 @@ async def listing(actor: Manager, db: DB, cursor: UUID | None = None, limit: int
     rows = (
         (
             await db.execute(
-                text(service.BASE + condition + " ORDER BY c.created_at DESC,c.id DESC LIMIT :n"),
-                dict(t=actor.tenant, cursor=cursor, n=limit + 1),
+                text(
+                    service.BASE
+                    + condition
+                    + """ AND (:status='' OR c.state=:status)
+                 AND (:search='' OR strpos(lower(v.content->>'name'),lower(:search))>0
+                 OR strpos(lower(v.content->>'subject'),lower(:search))>0)
+                 ORDER BY c.created_at DESC,c.id DESC LIMIT :n"""
+                ),
+                dict(t=actor.tenant, cursor=cursor, n=limit + 1, status=status, search=search.strip()),
             )
         )
         .mappings()

@@ -158,6 +158,8 @@ async def run_selected(client, engine, store, settings: AudioSettings, interview
         async with authorized(engine, event) as row:
             tenant_id = UUID(event["tenant_id"])
             prefix = f"interviews/{tenant_id.hex}/{interview_id.hex}/{row['room_id']}/analytics/"
+            if not isinstance(reference, str):
+                raise ValueError("missing_audio_result")
             key = object_key(reference, settings.INTERVIEW_RECORDING_S3_BUCKET, prefix)
         with tempfile.TemporaryDirectory(prefix="ats-audio-pilot-result-") as temporary:
             destination = Path(temporary) / "result.json"

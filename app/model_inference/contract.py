@@ -83,7 +83,7 @@ class GeneratedOutcome(Strict):
     interview_score: float | None = Field(ge=0, le=100)
 
 
-class GeneratedAnalysis(Strict):
+class AnalysisFields(Strict):
     score: int = Field(ge=0, le=100)
     verdict: str = Field(min_length=1, max_length=200)
     matched_skills: list[str] = Field(max_length=100)
@@ -91,13 +91,17 @@ class GeneratedAnalysis(Strict):
     experience: Experience
     soft_skills: list[str] = Field(max_length=5)
     flags: list[ModelFlag] = Field(max_length=50)
+
+
+class GeneratedAnalysis(AnalysisFields):
     hr_outcome: GeneratedOutcome | None
     rationale: str = Field(min_length=1, max_length=4000)
 
 
-class Analysis(GeneratedAnalysis):
+class Analysis(AnalysisFields):
     # این فیلد عمداً در مرز سرویس پاک می‌شود و کلاینت نیز null بودنش را کنترل می‌کند.
     hr_outcome: None
+    rationale: str = Field(min_length=1, max_length=4000)
 
 
 class AnalyzeResponse(Strict):

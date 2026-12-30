@@ -1,6 +1,7 @@
 """کنترل رضایت، هویت اتاق و فایل‌های لازم برای تحویل ضبط."""
 
 from types import SimpleNamespace
+from app.models import Interview
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -48,6 +49,7 @@ def test_participant_token_allows_screen_video_only_in_bound_room(video_settings
     grants = claims.video
     assert grants and grants.room_join and grants.room == room and claims.identity == identity
     assert grants.can_publish and grants.can_subscribe
+    assert grants.can_publish_sources is not None
     assert set(grants.can_publish_sources) == {"camera", "microphone", "screen_share"}
     assert "screen_share_audio" not in grants.can_publish_sources
     assert not grants.can_publish_data and not grants.can_update_own_metadata
@@ -57,14 +59,14 @@ def test_participant_token_allows_screen_video_only_in_bound_room(video_settings
 
 def test_consent_requires_both_explicit_booleans():
     with pytest.raises(ValidationError):
-        InterviewConsent(recording="true", ai_analysis=True, version=CONSENT_VERSION)
+        InterviewConsent.model_validate(dict(recording="true", ai_analysis=True, version=CONSENT_VERSION))
     with pytest.raises(ValidationError):
-        InterviewConsent(recording=True, version=CONSENT_VERSION)
+        InterviewConsent.model_validate(dict(recording=True, version=CONSENT_VERSION))
 
 
 def test_consent_is_bound_to_candidate_version_and_withdrawal():
     candidate = uuid4()
-    interview = SimpleNamespace(
+    interview = Interview(
         consent_accepted_at=None, consent_user_id=candidate, consent_version=CONSENT_VERSION, consent_withdrawn_at=None
     )
     assert not has_consent(interview, candidate)
@@ -130,7 +132,7 @@ async def test_worker_records_only_candidate_tracks_with_current_consent(monkeyp
     from app.interview_media import worker
 
     candidate = uuid4()
-    interview = SimpleNamespace(
+    interview = Interview(
         id=uuid4(),
         tenant_id=uuid4(),
         room_id="synthetic-room",
@@ -199,7 +201,9 @@ async def test_worker_records_only_candidate_tracks_with_current_consent(monkeyp
     if reason == "accepted":
         assert provider.start_track.await_count == 2
         assert {call.args[1] for call in provider.start_track.await_args_list} == {audio.sid, video.sid}
+        assert interview.media_state is not None
         assert set(interview.media_state["tracks"]) == {audio.sid, video.sid}
     else:
         provider.start_track.assert_not_awaited()
+        assert interview.media_state is not None
         assert not interview.media_state["tracks"]

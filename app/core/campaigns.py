@@ -1,6 +1,7 @@
 """Purpose-bound audience selection and transaction-safe campaign lifecycle."""
 
 import json
+from hashlib import sha256
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -150,6 +151,9 @@ AND m.consent_state IN ('granted','expiring') AND m.consent_granted_at=g.granted
 AND g.granted_at<=statement_timestamp() AND m.consent_expires_at>statement_timestamp()
 AND g.expires_at>statement_timestamp()
 AND u.role='Candidate' AND u.is_active AND u.anonymized_at IS NULL
+AND (cardinality(CAST(:tags AS uuid[]))=0 OR EXISTS (
+ SELECT FROM candidate_tag_links l WHERE l.tenant_id=g.tenant_id AND l.candidate_id=m.candidate_id
+ AND l.tag_id=ANY(CAST(:tags AS uuid[]))))
 AND m.pool_id=ANY(CAST(:pools AS uuid[]))
 AND NOT EXISTS(SELECT FROM applications x WHERE x.tenant_id=g.tenant_id AND x.candidate_id=m.candidate_id
  AND x.job_id=CAST(:job AS uuid))
@@ -158,7 +162,8 @@ SELECT g.id,g.address,s.pool_id,s.source,NULL,NULL,NULL,NULL,s.profile,'sourced'
 FROM campaign_permissions g JOIN sourced_candidates s ON s.tenant_id=g.tenant_id AND s.id=g.sourced_id
 JOIN sourcing_imports i ON i.id=s.import_id AND i.tenant_id=g.tenant_id
 JOIN talent_pools p ON p.tenant_id=g.tenant_id AND p.id=s.pool_id
-WHERE g.tenant_id=:t AND p.archived_at IS NULL AND s.indexed AND i.state='completed'
+WHERE g.tenant_id=:t AND p.archived_at IS NULL AND cardinality(CAST(:tags AS uuid[]))=0
+AND s.indexed AND i.state='completed'
 AND g.granted_at<=statement_timestamp() AND i.expires_at>statement_timestamp()
 AND g.expires_at>statement_timestamp() AND s.pool_id=ANY(CAST(:pools AS uuid[]))
 """
@@ -171,6 +176,13 @@ SELECT FROM campaign_suppressions b WHERE b.tenant_id=:t AND b.address=e.address
 
 
 async def context(db, t, segment):
+    if segment.tags:
+        tags = await db.scalars(
+            text("SELECT id FROM candidate_tags WHERE tenant_id=:t AND id=ANY(CAST(:tags AS uuid[]))"),
+            dict(t=t, tags=segment.tags),
+        )
+        if set(tags) != set(segment.tags):
+            raise HTTPException(404, "برچسب پیدا نشد. فیلترها را بازبینی کنید.")
     ids = set(segment.pools)
     pools = await db.execute(
         text(
@@ -241,9 +253,10 @@ async def applicants(db, t, job):
 
 async def audience(db, t, segment, freeze=None):
     exclude = await applicants(db, t, segment.job_id)
+    fingerprint = sha256(t.bytes)
     seen = set()
     counts = {"registered": 0, "sourced": 0}
-    args = dict(t=t, pools=segment.pools, job=segment.job_id)
+    args = dict(t=t, pools=segment.pools, tags=segment.tags, job=segment.job_id)
     rows = await db.stream(text(AUDIENCE + " ORDER BY e.kind,e.id").execution_options(yield_per=256), args)
     batch = []
 
@@ -263,6 +276,7 @@ async def audience(db, t, segment, freeze=None):
         async for item in rows.mappings():
             if item["address"] in exclude or item["address"] in seen or not identity(t, item, segment):
                 continue
+            fingerprint.update(item["id"].bytes)
             seen.add(item["address"])
             counts[item["kind"]] += 1
             if freeze:
@@ -282,7 +296,7 @@ async def audience(db, t, segment, freeze=None):
             await persist()
     finally:
         await rows.close()
-    return dict(total=len(seen), **counts)
+    return dict(total=len(seen), audience_version=fingerprint.hexdigest(), **counts)
 
 
 BASE = """SELECT c.*,v.content FROM talent_campaigns c JOIN campaign_versions v
@@ -357,7 +371,7 @@ async def check_snapshot(db, t, c, segment, due):
     }
     rows = await db.stream(
         text(AUDIENCE).execution_options(yield_per=256),
-        dict(t=t, c=c, pools=segment.pools, job=segment.job_id, due=due),
+        dict(t=t, c=c, pools=segment.pools, tags=segment.tags, job=segment.job_id, due=due),
     )
     valid = []
     try:
@@ -390,7 +404,14 @@ async def transition(db, actor, c, action, payload):
     if action in ("approve", "schedule", "resume"):
         await context(db, t, draft.audience)
     if action == "approve":
-        await audience(db, t, draft.audience, current)
+        snapshot = await audience(db, t, draft.audience, current)
+        inserted = await db.scalar(
+            text("SELECT count(*) FROM campaign_recipients WHERE tenant_id=:t AND campaign_id=:c"), args
+        )
+        if inserted != snapshot["total"] or (
+            payload.audience_version and payload.audience_version != snapshot["audience_version"]
+        ):
+            raise HTTPException(409, "فهرست مخاطبان تغییر کرده است. دوباره پیش‌نمایش بگیرید.")
         approved, reviewer = now, actor.user
     if action == "schedule":
         due = payload.scheduled_at
@@ -470,6 +491,7 @@ async def delivery_contract(db, t, c, revision, recipient):
         t=t,
         id=record["permission_id"],
         pools=draft.audience.pools,
+        tags=draft.audience.tags,
         job=draft.audience.job_id,
     )
     target = identity(t, item, draft.audience) if item else None

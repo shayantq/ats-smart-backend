@@ -40,3 +40,9 @@ training
 
 # سرویس استنتاج Dockerfile و context مستقل دارد.
 inference
+.agents
+.playwright-mcp
+docs/ats-ui
+**/*.sqlite*
+**/*.db
+**/*.zip

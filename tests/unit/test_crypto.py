@@ -4,6 +4,7 @@
 """
 
 import pytest
+from sqlalchemy.dialects.postgresql import dialect
 from cryptography.fernet import Fernet
 
 from app.core import crypto
@@ -29,6 +30,7 @@ def _use(monkeypatch, **values):
 
 def test_round_trip_produces_unreadable_fernet_ciphertext(keys):
     token = crypto.encrypt_text("09121234567")
+    assert token is not None
 
     assert token.startswith(crypto.FERNET_PREFIX) and "0912" not in token
     assert crypto.is_encrypted(token)
@@ -44,6 +46,7 @@ def test_persian_and_unicode_text_survive(keys):
 
 def test_wrong_key_cannot_decrypt(keys, monkeypatch):
     token = crypto.encrypt_text("secret resume text")
+    assert token is not None
     _use(monkeypatch, PII_ENCRYPTION_KEYS=Fernet.generate_key().decode())
 
     with pytest.raises(crypto.PiiDecryptionError) as error:
@@ -53,6 +56,7 @@ def test_wrong_key_cannot_decrypt(keys, monkeypatch):
 
 def test_tampered_ciphertext_is_rejected(keys):
     token = crypto.encrypt_text("09121234567")
+    assert token is not None
     tampered = token[:-6] + ("A" if token[-6] != "A" else "B") + token[-5:]
 
     with pytest.raises(crypto.PiiDecryptionError):
@@ -75,18 +79,25 @@ def test_key_rotation_old_key_still_decrypts_new_key_encrypts(keys, monkeypatch)
 
 def test_column_types_encrypt_on_write_and_decrypt_on_read(keys):
     text_type, json_type = crypto.EncryptedText(), crypto.EncryptedJSON()
-    stored_text = text_type.process_bind_param("Karaj", None)
-    stored_json = json_type.process_bind_param({"personal_info": {"phone": "0912"}, "skills": ["Go"]}, None)
+    stored_text = text_type.process_bind_param("Karaj", dialect())
+    stored_json = json_type.process_bind_param({"personal_info": {"phone": "0912"}, "skills": ["Go"]}, dialect())
 
     assert crypto.is_encrypted(stored_text) and crypto.is_encrypted(stored_json)
-    assert "0912" not in stored_json
-    assert text_type.process_result_value(stored_text, None) == "Karaj"
-    assert json_type.process_result_value(stored_json, None) == {"personal_info": {"phone": "0912"}, "skills": ["Go"]}
-    assert text_type.process_bind_param(None, None) is None and json_type.process_result_value(None, None) is None
+    assert stored_json is not None and "0912" not in stored_json
+    assert text_type.process_result_value(stored_text, dialect()) == "Karaj"
+    assert json_type.process_result_value(stored_json, dialect()) == {
+        "personal_info": {"phone": "0912"},
+        "skills": ["Go"],
+    }
+    assert (
+        text_type.process_bind_param(None, dialect()) is None
+        and json_type.process_result_value(None, dialect()) is None
+    )
 
 
 def test_blind_index_is_deterministic_and_reveals_no_words(keys):
     tokens = crypto.blind_index_tokens("Python, Django and Node.js — Python")
+    assert tokens is not None
 
     assert tokens == crypto.blind_index_tokens("python DJANGO and node js")  # همان کلمات، همان هش‌ها
     assert len(tokens) == 5  # python، django، and، node، js — تکراری‌ها یکی

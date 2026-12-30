@@ -84,7 +84,7 @@ def expression(text):
     return tree, float(years[0]) if years else None
 
 
-def evaluate(tree, skills, practical=False, years=None):
+def evaluate(tree, skills, practical=False, years=None) -> dict[str, object]:
     if "operator" in tree:
         children = [evaluate(x, skills, practical, years) for x in tree["children"]]
         return dict(tree, children=children, status=combine(tree["operator"], [x["status"] for x in children]))

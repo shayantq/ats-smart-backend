@@ -36,7 +36,7 @@ def test_invalid_patch(data):
 def test_defaults_and_queue():
     assert NoteCreate(application_id=uuid4(), content="آزمون").is_private
     policy = policy_for(deliver_mention)
-    assert policy.queue_name == QUEUE_NOTIFICATIONS and policy.retry.max > 0
+    assert policy.queue_name == QUEUE_NOTIFICATIONS and policy.retry is not None and policy.retry.max > 0
     with pytest.raises(ValidationError):
         TagCreate(name=" ")
     with pytest.raises(ValidationError):

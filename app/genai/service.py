@@ -142,6 +142,8 @@ def _validation_summary(error: ValidationError) -> str:
 async def build_profile_for_application(session: AsyncSession, application: Application) -> dict:
     """پروفایل بدون اطلاعات شخصی از آخرین رزومه‌ی پردازش‌شده‌ی کارجو و آگهی همین درخواست."""
     job = await session.get(Job, application.job_id)
+    if job is None:
+        raise ValueError("job_not_found")
     candidate = await session.get(Candidate, application.candidate_id)
     resume = await latest_processed_resume(session, application.candidate_id, application.tenant_id)
     return build_input_profile(
@@ -217,6 +219,12 @@ async def run_question_set_job(question_set_id: uuid.UUID, session_factory: asyn
             logger.warning("بانک سؤال %s پیدا نشد یا قبلاً پردازش شده", question_set_id)
             return
         application = await session.get(Application, question_set.application_id)
+        if application is None:
+            question_set.status = "failed"
+            question_set.error = "application_not_found"
+            question_set.completed_at = datetime.now(timezone.utc)
+            await session.commit()
+            return
         question_set.status = "processing"
         question_set.attempts += 1
         question_set.error = None
@@ -239,6 +247,8 @@ async def run_question_set_job(question_set_id: uuid.UUID, session_factory: asyn
         final = not error.retryable or attempts >= MAX_ATTEMPTS
         async with session_factory() as session:
             question_set = await session.get(InterviewQuestionSet, question_set_id)
+            if question_set is None:
+                return
             question_set.status = "failed" if final else "pending"
             question_set.error = str(error)[:2000]
             if final:
@@ -251,6 +261,8 @@ async def run_question_set_job(question_set_id: uuid.UUID, session_factory: asyn
 
     async with session_factory() as session:
         question_set = await session.get(InterviewQuestionSet, question_set_id)
+        if question_set is None:
+            return
         generated = result.question_set
         for position, item in enumerate(generated.questions[: question_set.question_count], start=1):
             session.add(

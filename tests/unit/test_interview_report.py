@@ -9,7 +9,7 @@ from app.interview_analytics.report import build_report, REGISTRY
 from app.models import InterviewAnalytics
 
 
-def sample(low=True, offset=0):
+def sample(low=True, offset: float | None = 0):
     windows = [
         dict(
             start_sec=i,
@@ -116,6 +116,7 @@ def test_localized_payload(language, word):
     result = report(data, language=language)
     assert result == report(data, language=language) and data == before
     saved = InterviewAnalytics(**json.loads(json.dumps(result, allow_nan=False)))
+    assert saved.summary is not None and saved.tags is not None
     assert word in saved.summary["text"] and saved.summary["usable_ms"]["audio"] == 3000
     assert saved.summary["unsupported"] == {"stress": None, "psychological_state": None}
     assert saved.quality_confidence == data["quality_confidence"]

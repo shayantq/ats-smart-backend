@@ -1,6 +1,7 @@
 """تست هندسه و انتخاب OCR با اسناد ساختگی؛ بدون دادهٔ شخصی."""
 
 import fitz
+from pymupdf import utils, mupdf
 import pytest
 
 from app.core.pdf_layout import EXTRACTION_VERSION, extract_pdf, word_text
@@ -11,9 +12,11 @@ from app.core.resume_sections import heading
 def pdf(pages):
     doc = fitz.open()
     for lines in pages:
-        page = doc.new_page()
+        page = utils.new_page(
+            doc,
+        )
         for x, y, text in lines:
-            page.insert_text((x, y), text, fontsize=11)
+            utils.insert_text(page, (x, y), text, fontsize=11)
     result = doc.tobytes()
     doc.close()
     return result
@@ -59,7 +62,7 @@ def test_empty_and_locked_files_are_explicit_failures(monkeypatch):
     with pytest.raises(UnreadableResumeFileError):
         extract_raw_text(b"corrupt", "file.pdf")
     doc = fitz.open(stream=pdf([[(30, 60, "secret")]]), filetype="pdf")
-    locked = doc.tobytes(encryption=fitz.PDF_ENCRYPT_AES_256, owner_pw="owner", user_pw="pass")
+    locked = doc.tobytes(encryption=mupdf.PDF_ENCRYPT_AES_256, owner_pw="owner", user_pw="pass")
     with pytest.raises(UnreadableResumeFileError, match="encrypted_pdf"):
         extract_raw_text(locked, "file.pdf")
 
@@ -148,13 +151,15 @@ def test_volunteering_and_projects_do_not_leak_into_employment():
 
 def test_native_table_cells_have_geometry():
     doc = fitz.open()
-    p = doc.new_page()
+    p = utils.new_page(
+        doc,
+    )
     for x in (40, 250, 500):
-        p.draw_line((x, 40), (x, 160))
+        utils.draw_line(p, (x, 40), (x, 160))
     for y in (40, 80, 120, 160):
-        p.draw_line((40, y), (500, y))
+        utils.draw_line(p, (40, y), (500, y))
     for x, y, s in [(50, 65, "Role"), (260, 65, "Date"), (50, 105, "Engineer"), (260, 105, "2020 - 2022")]:
-        p.insert_text((x, y), s)
+        utils.insert_text(p, (x, y), s)
     result = extract_pdf(doc.tobytes())
     assert result["pages"][0]["tables"]
     assert all(len(cell) == 4 for cell in result["pages"][0]["tables"][0]["cells"] if cell)
@@ -182,10 +187,12 @@ async def test_layout_is_persisted_before_parser_or_model_failure(monkeypatch):
 def test_repeated_record_title_at_top_preserves_both_dated_records():
     with fitz.open() as document:
         for year in (2021, 2023):
-            page = document.new_page()
-            page.insert_text((50, 24), "Instructor", fontsize=13, fontname="hebo")
-            page.insert_text((50, 49), "Synthetic Academy", fontsize=10)
-            page.insert_text((50, 70), f"January {year}", fontsize=8)
+            page = utils.new_page(
+                document,
+            )
+            utils.insert_text(page, (50, 24), "Instructor", fontsize=13, fontname="hebo")
+            utils.insert_text(page, (50, 49), "Synthetic Academy", fontsize=10)
+            utils.insert_text(page, (50, 70), f"January {year}", fontsize=8)
         result = extract_pdf(document.tobytes())
     assert result["raw_text"].count("Instructor") == 2
     assert all(page["blocks"][0]["native_style"]["bold"] for page in result["pages"])

@@ -5,6 +5,7 @@ import secrets
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from uuid import UUID
+from typing import Literal
 
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -19,7 +20,7 @@ from app.schemas.interview_rooms import CONSENT_VERSION, RoomState
 class RoomBinding:
     interview: Interview
     candidate_user_id: UUID
-    role: str
+    role: Literal["candidate", "interviewer"]
     actor_id: UUID
 
     @property

@@ -47,12 +47,12 @@ async def case(db_session, make_application, make_user):
 
 
 async def store(db, case, status="completed", language="fa"):
-    payload = {}
+    payload: dict = {}
     if status == "completed":
         w = dict(start_sec=0, end_sec=1, quality="low_audio_quality", snr_db=2)
         track = dict(track_index=0, timeline_offset_sec=0, duration_sec=1, windows=[w])
-        payload = build_report(
-            fuse(duration_ms=1000, audio={"tracks": [track]}), recording_ref="rec1", language=language
+        payload = dict(
+            build_report(fuse(duration_ms=1000, audio={"tracks": [track]}), recording_ref="rec1", language=language)
         )
         payload["completed_at"] = datetime.now(timezone.utc)
         payload["evidence"][0]["internal_key"] = "s3://private/hidden"

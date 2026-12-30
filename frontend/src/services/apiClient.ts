@@ -98,13 +98,14 @@ async function parseResponse<T>(response: Response, allowImportConflict = false)
 }
 
 interface ApiRequestOptions extends RequestInit {
+  uploadProgress?: (percent: number) => void;
   allowImportConflict?: boolean;
   /** آیا هدر Authorization اضافه شود؟ پیش‌فرض: بله */
   auth?: boolean;
 }
 
 export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
-  const { auth = true, headers, allowImportConflict, ...rest } = options;
+  const { auth = true, headers, allowImportConflict, uploadProgress, ...rest } = options;
 
   const send = () => {
     const finalHeaders: Record<string, string> = {
@@ -120,6 +121,28 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
     }
 
     // credentials: کوکی HttpOnly نشست (فقط روی مسیرهای /auth) هنگام ورود ست و هنگام خروج پاک شود
+    if (uploadProgress && rest.body instanceof FormData) {
+      const body = rest.body;
+      return new Promise<Response>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        const cancel = () => xhr.abort();
+        const aborted = () => reject(new DOMException("ارسال متوقف شد.", "AbortError"));
+        if (rest.signal?.aborted) return aborted();
+        xhr.open("POST", API_BASE_URL + path);
+        xhr.withCredentials = true;
+        xhr.timeout = 120000;
+        Object.entries(finalHeaders).forEach(([name, value]) => xhr.setRequestHeader(name, value));
+        xhr.upload.onprogress = e => {
+          if (e.lengthComputable && e.total) uploadProgress(Math.floor(100 * e.loaded / e.total));
+        };
+        xhr.onabort = aborted;
+        xhr.onerror = xhr.ontimeout = () => reject(new Error("پاسخ ارسال دریافت نشد. ابتدا ورودی‌های اخیر را بررسی کنید."));
+        xhr.onload = () => resolve(new Response(xhr.status === 204 ? null : xhr.responseText, {status: xhr.status}));
+        xhr.onloadend = () => rest.signal?.removeEventListener("abort", cancel);
+        rest.signal?.addEventListener("abort", cancel, {once:true});
+        xhr.send(body);
+      });
+    }
     return fetch(`${API_BASE_URL}${path}`, {
       ...rest,
       credentials: "include",

@@ -14,7 +14,7 @@ from pydantic import ValidationError
 from app.audio_analytics.authorization import RecordingCommitPending, authorized, validate_manifest
 from app.audio_analytics.contracts import Manifest, Turn, quality_aware_speech, turn_intervals, word_metrics
 from app.audio_analytics.features import FRAME, RATE, PraatLibrosaFeatures, quality
-from app.audio_analytics.settings import AudioSettings
+from tests.audio_settings import IsolatedAudioSettings as AudioSettings
 from app.audio_analytics.storage import ObjectStore, Rejected, object_key
 from app.audio_analytics import worker
 
@@ -141,7 +141,7 @@ def test_bad_turn_intervals_rejected(start, end):
 
 
 def test_word_metrics_and_quality_coverage_do_not_invent_pauses():
-    words = [(0.5, 1), (3.5, 4), (7.5, 8)]
+    words: list[tuple[float, float]] = [(0.5, 1), (3.5, 4), (7.5, 8)]
     full = word_metrics(words, 10)
     assert full["recording_wpm"] == 18
     assert len(full["long_pauses"]) == 2
@@ -247,13 +247,13 @@ def test_storage_download_is_bounded_and_etag_pinned(tmp_path):
 async def test_default_off_never_connects(monkeypatch):
     connect = Mock(side_effect=AssertionError("unexpected_connection"))
     monkeypatch.setattr(worker.redis, "from_url", connect)
-    await worker.run(AudioSettings(_env_file=None, AUDIO_ANALYTICS_ENABLED=False))
+    await worker.run(AudioSettings(AUDIO_ANALYTICS_ENABLED=False))
     connect.assert_not_called()
 
 
 def test_settings_fail_closed_when_enabled():
     with pytest.raises(ValidationError):
-        AudioSettings(_env_file=None, AUDIO_ANALYTICS_ENABLED=True)
+        AudioSettings(AUDIO_ANALYTICS_ENABLED=True)
 
 
 class Database:
@@ -267,11 +267,13 @@ class Database:
         return SimpleNamespace(mappings=lambda: SimpleNamespace(one_or_none=lambda: self.row))
 
     def begin(self):
-        class Transaction:
-            async def __aenter__(inner):
-                return self.connection
+        connection = self.connection
 
-            async def __aexit__(inner, *args):
+        class Transaction:
+            async def __aenter__(self):
+                return connection
+
+            async def __aexit__(self, *args):
                 pass
 
         return Transaction()
@@ -359,6 +361,7 @@ def test_ffmpeg_preserves_sample_count_and_isolates_selected_channel(tmp_path):
         stream.writeframes((stereo * 32767).astype("<i2").tobytes())
     output = decode(source, tmp_path / "isolated.wav", 0)
     assert len(output) == len(candidate)
+    assert isinstance(output, np.ndarray)
     assert np.corrcoef(candidate, output)[0, 1] > 0.999
     spectrum = np.abs(np.fft.rfft(output))
     assert spectrum[320] > spectrum[640] * 1000
@@ -605,9 +608,7 @@ async def test_worker_pipeline_publishes_only_after_final_consent(monkeypatch, r
     monkeypatch.setattr(worker, "engine_process", measure)
     monkeypatch.setattr(worker, "job_identity", lambda *args: "f" * 64)
     monkeypatch.setattr(worker, "runtime_identity", lambda: "b" * 64)
-    settings = AudioSettings(
-        _env_file=None, INTERVIEW_RECORDING_S3_BUCKET="private", AUDIO_MODEL_PATH="synthetic-local-model"
-    )
+    settings = AudioSettings(INTERVIEW_RECORDING_S3_BUCKET="private", AUDIO_MODEL_PATH="synthetic-local-model")
     try:
         await client.xgroup_create(worker.STREAM, worker.GROUP, id="0", mkstream=True)
         await client.set(worker.LEASE, "current", px=30000)

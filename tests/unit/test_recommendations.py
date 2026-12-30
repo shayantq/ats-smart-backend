@@ -34,4 +34,4 @@ def test_explanation(score, cutoff, expected):
 
 def test_dispatch_policy():
     policy = policy_for(deliver_recommendation)
-    assert policy.queue_name == QUEUE_NOTIFICATIONS and policy.retry.max > 0
+    assert policy.queue_name == QUEUE_NOTIFICATIONS and policy.retry is not None and policy.retry.max > 0

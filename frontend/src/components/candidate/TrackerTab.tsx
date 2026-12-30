@@ -1,3 +1,5 @@
+import { EmptyState } from "../WorkspaceUI";
+import { ClipboardList } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { fetchMyApplications } from "../../services/candidatesApi";
 import ApplicationTrackerCard from "./ApplicationTrackerCard";
@@ -29,9 +31,7 @@ export default function TrackerTab() {
 
   if (applications.length === 0) {
     return (
-      <p className="border-y border-rule py-12 text-body text-muted">
-        هنوز برای هیچ آگهی‌ای درخواست نداده‌ای.
-      </p>
+      <EmptyState icon={ClipboardList} title="هنوز برای هیچ آگهی‌ای درخواست نداده‌ای."><p>برای ارسال رزومه، از بخش پروفایل یک آگهی انتخاب کنید.</p></EmptyState>
     );
   }
 

@@ -1,9 +1,29 @@
 """زمان ارائه در فایل و زمان نسبی جستجوی FFmpeg، مستقل از ساعت جلسه."""
 
+from __future__ import annotations
+
 from array import array
 from decimal import Decimal
 import subprocess
 from threading import Timer
+from typing import TypedDict, Literal, overload
+
+
+class Clock(TypedDict):
+    time_base_num: int
+    time_base_den: int
+    file_start_us: int | None
+
+
+class AudioClock(Clock):
+    first_pts: int
+    continuous: bool
+    sample_rate: int
+    sample_count: int
+
+
+class VideoClock(Clock):
+    stream_start_pts: int | None
 
 
 def _rows(path, audio):
@@ -31,6 +51,8 @@ def _rows(path, audio):
         timer = Timer(120, proc.kill)
         timer.start()
         try:
+            if proc.stdout is None:
+                raise ValueError("missing_pts_stream")
             for line in proc.stdout:
                 if len(line) > 4096:
                     raise ValueError("invalid_pts")
@@ -43,7 +65,15 @@ def _rows(path, audio):
                 proc.kill()
 
 
-def probe(path, *, audio=False):
+@overload
+def probe(path, *, audio: Literal[True]) -> tuple[AudioClock, array[int]]: ...
+
+
+@overload
+def probe(path, *, audio: Literal[False] = False) -> tuple[VideoClock, array[int]]: ...
+
+
+def probe(path, *, audio: bool = False) -> tuple[AudioClock | VideoClock, array[int]]:
     stamps = array("q")
     starts = array("q")
     samples = 0
@@ -66,21 +96,25 @@ def probe(path, *, audio=False):
     if not stamps or min(num, den) <= 0:
         raise ValueError("missing_pts")
     origin = metadata.get("start_time", "N/A")
-    clock = dict(
+    clock = Clock(
         time_base_num=num, time_base_den=den, file_start_us=None if origin == "N/A" else int(Decimal(origin) * 1000000)
     )
     if audio:
         rate = int(metadata["sample_rate"])
         # زمان هر بلوک باید با تعداد نمونه های پیشین، تا خطای گرد کردن یک تیک، سازگار باشد.
-        clock["continuous"] = all(
+        if rate <= 0:
+            raise ValueError("invalid_sample_rate")
+        continuous = all(
             (not i or t > stamps[i - 1]) and abs((t - stamps[0]) * num * rate - starts[i] * den) <= num * rate
             for i, t in enumerate(stamps)
         )
-        clock.update(first_pts=stamps[0], sample_rate=rate, sample_count=samples)
+        return (
+            AudioClock(**clock, first_pts=stamps[0], sample_rate=rate, sample_count=samples, continuous=continuous),
+            stamps,
+        )
     else:
         start = metadata.get("start_pts", "N/A")
-        clock["stream_start_pts"] = None if start == "N/A" else int(start)
-    return clock, stamps
+        return VideoClock(**clock, stream_start_pts=None if start == "N/A" else int(start)), stamps
 
 
 def position(clock, pts):

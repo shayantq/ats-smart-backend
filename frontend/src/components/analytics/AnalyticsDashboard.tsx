@@ -101,7 +101,7 @@ export default function AnalyticsDashboard({ jobId }: AnalyticsDashboardProps) {
               <p className="text-xs text-slate-600 dark:text-slate-300">تعداد درخواست‌های ثبت‌شده به تفکیک روز</p>
             </div>
             <div className="flex items-center gap-2">
-              <select
+              <select aria-label="بازه روند ثبت درخواست"
                 value={trendDays}
                 onChange={(event) => setTrendDays(Number(event.target.value))}
                 className="rounded-md border border-slate-500 dark:border-slate-500 px-2 py-1 text-xs"

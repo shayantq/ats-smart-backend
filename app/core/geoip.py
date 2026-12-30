@@ -81,7 +81,7 @@ def is_public_ip(ip: str | None) -> bool:
 
 
 def lookup(ip: str | None) -> GeoLocation | None:
-    if not is_public_ip(ip):
+    if ip is None or not is_public_ip(ip):
         return None
     reader = _reader()
     if reader is None:
@@ -89,18 +89,32 @@ def lookup(ip: str | None) -> GeoLocation | None:
     try:
         record = reader.get(ip)
     except Exception as error:  # noqa: BLE001
-        logger.warning("جستجوی GeoIP برای %s ناموفق بود: %s", ip, error)
+        logger.warning("GeoIP lookup failed: %s", type(error).__name__)
         return None
-    if not record:
+    if not isinstance(record, dict) or not record:
         return None
-    country = record.get("country") or {}
-    location = record.get("location") or {}
+
+    def label(*keys: str) -> str | None:
+        value: object = record
+        for key in keys:
+            if not isinstance(value, dict):
+                return None
+            value = value.get(key)
+        return value if isinstance(value, str) else None
+
+    def coordinate(key: str, bound: int) -> float | None:
+        location = record.get("location")
+        value = location.get(key) if isinstance(location, dict) else None
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and -bound <= value <= bound:
+            return float(value)
+        return None
+
     return GeoLocation(
-        country_code=country.get("iso_code"),
-        country=(country.get("names") or {}).get("en"),
-        city=((record.get("city") or {}).get("names") or {}).get("en"),
-        latitude=location.get("latitude"),
-        longitude=location.get("longitude"),
+        country_code=label("country", "iso_code"),
+        country=label("country", "names", "en"),
+        city=label("city", "names", "en"),
+        latitude=coordinate("latitude", 90),
+        longitude=coordinate("longitude", 180),
     )
 
 

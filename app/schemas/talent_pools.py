@@ -81,6 +81,7 @@ class BulkAdd(Input):
 
 class Selection(Input):
     candidate_ids: list[UUID] = Field(min_length=1, max_length=BULK_LIMIT)
+    membership_ids: list[UUID] | None = Field(default=None, min_length=1, max_length=BULK_LIMIT)
 
     @model_validator(mode="after")
     def distinct(self) -> Self:
@@ -133,6 +134,7 @@ class MemberFilters(Filters):
 
 
 class PoolView(BaseModel):
+    member_count: int = 0
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     name: str
@@ -168,3 +170,42 @@ class Page(BaseModel, Generic[T]):
     previous_cursor: str | None
     has_next: bool
     has_previous: bool
+
+
+class DirectoryQuery(Input):
+    applicants: bool = False
+    search: str = Field(default="", max_length=120)
+    limit: int = Field(default=80, ge=1, le=MAX_PAGE_SIZE)
+    cursor: str | None = Field(default=None, max_length=400)
+    tag: UUID | None = None
+    source: Source | None = None
+    job: UUID | None = None
+    minimum: int | None = Field(default=None, ge=0, le=100)
+    maximum: int | None = Field(default=None, ge=0, le=100)
+    consent: Literal["all", "valid", "pending"] = "all"
+    sort: Literal["newest", "oldest", "highest", "lowest"] = "newest"
+
+    @model_validator(mode="after")
+    def valid_range(self) -> Self:
+        if self.minimum is not None and self.maximum is not None and self.minimum > self.maximum:
+            raise ValueError("بازهٔ امتیاز معتبر نیست.")
+        return self
+
+
+class DirectoryRow(BaseModel):
+    id: UUID
+    candidate_id: UUID | None
+    application_id: UUID | None
+    name: str | None
+    source: str
+    job: str | None
+    score: int | None
+    consent_state: str
+    consent_expires_at: datetime | None
+    added_at: datetime
+    tags: list[str]
+
+
+class DirectoryPage(BaseModel):
+    items: list[DirectoryRow]
+    next_cursor: str | None

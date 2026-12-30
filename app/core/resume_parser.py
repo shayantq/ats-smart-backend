@@ -21,6 +21,7 @@ OCR در app/core/text_extraction.py) را می‌گیرد و آن را به ی�
 import logging
 import re
 
+from app.schemas.structured_resume import StructuredResume
 from app.schemas.resume_parsing import EducationEntry, ParsedResumeData, PersonalInfo, WorkExperienceEntry
 
 logger = logging.getLogger("ats_smart.resume_parser")
@@ -174,7 +175,7 @@ def parse_resume_text(raw_text: str, *, layout=None, reference=None) -> ParsedRe
         personal_info=personal_info,
         education=education,
         work_experience=work_experience,
-        structured=structured,
+        structured=StructuredResume.model_validate(structured),
     )
 
 

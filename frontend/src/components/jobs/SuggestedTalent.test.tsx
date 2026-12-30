@@ -4,8 +4,38 @@ import { apiRequest } from "../../services/apiClient";
 import SuggestedTalent from "./SuggestedTalent";
 import JobInvitation from "../../pages/JobInvitation";
 
+test("پاسخ تکراری مجوز ثبت دوباره نمی‌دهد و شاهد مهارت قابل انتقال حفظ می‌شود",async()=>{
+ const person={candidate_id:"c",sourced_id:null,name:"نگار",rank:1,score:57,
+ transferable_skills:[{source:"Flask",target:"Django",evidence:"skill"}],can_invite:true,
+ evidence:{matched_skills:["Python"],reasons:["تطابق مهارت"],missing_skills:["Django"]}};
+ const report={status:"ready",revision:"r",items:[person],invitations:[]};
+ api.mockResolvedValueOnce(report).mockRejectedValueOnce({status:409}).mockResolvedValue({...report,items:[{...person,can_invite:false}]});
+ show();
+ expect(await screen.findByText("Flask")).toBeInTheDocument();
+ fireEvent.click(screen.getByText("دعوت به همکاری"));
+ fireEvent.click(screen.getByText("تأیید ارسال دعوت"));
+ expect(await screen.findByText(/دعوت تکراری/)).toBeInTheDocument();
+ await waitFor(()=>expect(screen.queryByText("دعوت به همکاری")).toBeNull());
+ expect(api.mock.calls.filter(([url])=>url.endsWith("invite-candidate/"))).toHaveLength(1);
+});
+
+test("پیشنهادهای محاسبه قبلی هنگام اجرای نسخه جدید نمایش داده نمی‌شوند",async()=>{
+ api.mockResolvedValue({status:"processing",revision:"v2",items:[{name:"پیشنهاد کهنه"}],invitations:[]});
+ show();
+ expect(await screen.findByText(/در حال تطبیق/)).toBeInTheDocument();
+ expect(screen.queryByText("پیشنهاد کهنه")).toBeNull();
+});
+
 jest.mock("../../services/apiClient", () => ({ apiRequest: jest.fn() }));
 const api = jest.mocked(apiRequest);
+beforeAll(() => {
+  Object.defineProperty(HTMLDialogElement.prototype, "showModal", { configurable: true, value() { this.setAttribute("open", ""); } });
+  Object.defineProperty(HTMLDialogElement.prototype, "close", { configurable: true, value() { this.removeAttribute("open"); } });
+});
+afterAll(() => {
+  delete (HTMLDialogElement.prototype as Partial<HTMLDialogElement>).showModal;
+  delete (HTMLDialogElement.prototype as Partial<HTMLDialogElement>).close;
+});
 beforeEach(() => api.mockReset());
 
 function show(candidate=false) {

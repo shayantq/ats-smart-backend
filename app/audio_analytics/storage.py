@@ -10,7 +10,17 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError
 
-from .settings import AudioSettings
+from typing import Protocol
+
+
+class StorageSettings(Protocol):
+    INTERVIEW_RECORDING_S3_ENDPOINT: str
+    INTERVIEW_RECORDING_S3_BUCKET: str
+    INTERVIEW_RECORDING_S3_REGION: str
+    INTERVIEW_RECORDING_S3_ACCESS_KEY: str
+    INTERVIEW_RECORDING_S3_SECRET_KEY: str
+    INTERVIEW_RECORDING_S3_CA_BUNDLE: str
+
 
 ENCRYPTION = {"AES256", "aws:kms", "aws:kms:dsse"}
 
@@ -36,7 +46,7 @@ def object_key(reference: str, bucket: str, prefix: str) -> str:
 
 
 class ObjectStore:
-    def __init__(self, settings: AudioSettings):
+    def __init__(self, settings: StorageSettings):
         endpoint = settings.INTERVIEW_RECORDING_S3_ENDPOINT
         if endpoint:
             url = urlsplit(endpoint)

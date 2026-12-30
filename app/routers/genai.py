@@ -66,12 +66,15 @@ async def _ensure_can_review(db: AsyncSession, user: User, application_id: uuid.
 
 
 def _to_response(question_set: InterviewQuestionSet, include_questions: bool = True) -> QuestionSetResponse:
+    status = question_set.status
+    if status != "pending" and status != "completed" and status != "failed" and status != "processing":
+        raise ValueError("invalid_question_set_status")
     return QuestionSetResponse(
         id=question_set.id,
         application_id=question_set.application_id,
         job_id=question_set.job_id,
         candidate_id=question_set.candidate_id,
-        status=question_set.status,
+        status=status,
         language=question_set.language,
         question_count=question_set.question_count,
         difficulty=question_set.difficulty,

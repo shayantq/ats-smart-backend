@@ -94,7 +94,9 @@ async def test_candidate_composite_replacement(client, db_session, make_applicat
             text=True,
         )
 
+    assert room_name is not None
     process = publish(tokens["candidate"])
+    assert process.stdout is not None and process.stdin is not None
 
     async def reconcile():
         async with system_scope(db_session):
@@ -116,12 +118,16 @@ async def test_candidate_composite_replacement(client, db_session, make_applicat
             await reconcile()
             await asyncio.sleep(8)
             assert (await client.post(f"{path}/end", headers=auth_headers(interviewer))).status_code == 200
+            row = None
             for _ in range(25):
                 row = await reconcile()
+                assert row is not None
                 if row.media_status != "closing":
                     break
                 await asyncio.sleep(1)
+            assert row is not None
             assert row.media_status == "recorded"
+            assert row.recording_url is not None
             tracks = list(row.media_state["tracks"].values())
             assert len(tracks) == 1 and tracks[0]["kind"] == scenario
             assert tracks[0]["status"] == "verified" and tracks[0]["sha256"]
@@ -145,11 +151,14 @@ async def test_candidate_composite_replacement(client, db_session, make_applicat
             assert response.status_code == 200
             await reconcile()
             assert (await client.post(f"{path}/end", headers=auth_headers(interviewer))).status_code == 200
+            row = None
             for _ in range(20):
                 row = await reconcile()
+                assert row is not None
                 if row.media_status == "ended":
                     break
                 await asyncio.sleep(1)
+            assert row is not None
             assert row.media_status == "ended" and not row.recording_url
             assert not any(
                 e["interview_id"] == str(interview_id) for _, e in await queue.xrange("interview-recordings")
@@ -160,27 +169,37 @@ async def test_candidate_composite_replacement(client, db_session, make_applicat
             await reconcile()
             joined = await client.post(f"{path}/join", headers=auth_headers(candidate))
             assert joined.status_code == 200
+            assert room_name is not None
             process = publish(joined.json()["token"])
+            assert process.stdout is not None and process.stdin is not None
             assert (await asyncio.wait_for(asyncio.to_thread(process.stdout.readline), 30)).strip() == "ready"
         else:
             process.stdin.write("switch\n")
             process.stdin.flush()
             assert (await asyncio.wait_for(asyncio.to_thread(process.stdout.readline), 30)).strip() == "switched"
+        row = None
         for _ in range(20):
             row = await reconcile()
+            assert row is not None
             jobs = row.media_state["composites"]
             if len(jobs) == 2 and jobs[-1]["status"] == "recording":
                 break
             await asyncio.sleep(1)
+        assert row is not None
+        jobs = row.media_state["composites"]
         assert len(jobs) == 2 and jobs[0]["pair"][1] != jobs[1]["pair"][1]
         await asyncio.sleep(9)
         assert (await client.post(f"{path}/end", headers=auth_headers(interviewer))).status_code == 200
+        row = None
         for _ in range(25):
             row = await reconcile()
+            assert row is not None
             if row.media_status == "recorded":
                 break
             await asyncio.sleep(1)
+        assert row is not None
         assert row.media_status == "recorded"
+        assert row.recording_url is not None
         events = [
             msg for _, msg in await queue.xrange("interview-recordings") if msg["interview_id"] == str(interview_id)
         ]
@@ -192,7 +211,7 @@ async def test_candidate_composite_replacement(client, db_session, make_applicat
             storage.bucket, row.recording_url.split("/", 3)[-1], str(directory / "manifest.json")
         )
         doc = Manifest.model_validate_json((directory / "manifest.json").read_bytes())
-        assert len(doc.tracks) == 4 and doc.synchronization.status == "synchronized"
+        assert doc.synchronization is not None and len(doc.tracks) == 4 and doc.synchronization.status == "synchronized"
         validate_manifest(
             events[0],
             dict(

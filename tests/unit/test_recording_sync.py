@@ -9,6 +9,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from uuid import UUID
+from typing import TypedDict, NotRequired
 
 import pytest
 from pydantic import ValidationError
@@ -31,8 +32,30 @@ PREFIX = f"interviews/{INTERVIEW.tenant_id.hex}/{INTERVIEW.id.hex}/room/"
 BASE = 1_710_000_000_000_000_000
 
 
+class AudioFixture(TypedDict):
+    tenant_id: str
+    interview_id: str
+    tracks: list[dict]
+
+
+def playback_ms(result, timestamp):
+    position = playback_positions(result, timestamp)
+    assert position is not None
+    return position["playback_ms"]
+
+
+class SegmentFixture(TypedDict):
+    kind: str
+    bytes: int
+    egress_id: str
+    key: str
+    status: str
+    file_timing: dict[str, int | None]
+    media_clock: NotRequired[dict]
+
+
 def segment(kind, start, duration, i):
-    data = dict(
+    data = SegmentFixture(
         kind=kind,
         bytes=100,
         egress_id=f"E{i}",
@@ -56,8 +79,8 @@ def segment(kind, start, duration, i):
     return data
 
 
-def state(*spec):
-    return {"tracks": {f"T{i}": segment(*s, i) for i, s in enumerate(spec)}}
+def state(*spec: tuple[str, int | None, int]):
+    return {"tracks": {f"T{i}": segment(s[0], s[1], s[2], i) for i, s in enumerate(spec)}}
 
 
 def verify(media):
@@ -67,15 +90,15 @@ def verify(media):
         interview_id=str(doc.interview_id),
         recording_url=f"s3://private/{PREFIX}manifest.json",
     )
-    row = dict(
+    row: dict = dict(
         room_id="room", media_state=media, consent_version="test", consent_accepted_at=INTERVIEW.consent_accepted_at
     )
     assert validate_manifest(event, row, doc, "private") == PREFIX
     return doc, event, row
 
 
-def audio(duration=1):
-    return dict(
+def audio(duration: float = 1) -> AudioFixture:
+    return AudioFixture(
         tenant_id=str(INTERVIEW.tenant_id),
         interview_id=str(INTERVIEW.id),
         tracks=[
@@ -119,6 +142,7 @@ def run(doc, duration=2000, a=None, v=None):
 @pytest.mark.parametrize("a,v", [(0, 0), (0, 371), (405, 0), (2000, 2600)])
 def test_media_clock_not_egress_clock(a, v):
     doc, _, _ = verify(state(("audio", a, 1000), ("video", v, 1000)))
+    assert doc.synchronization is not None
     assert doc.synchronization.origin_ns == BASE + min(a, v) * 1000000
     assert [t.offset_sec for t in doc.tracks] == [(a - min(a, v)) / 1000, (v - min(a, v)) / 1000]
     result = run(doc)
@@ -132,7 +156,9 @@ def test_media_clock_not_egress_clock(a, v):
 
 def test_unproven_file_times_do_not_enable_alignment():
     doc, _, _ = verify(state(("audio", None, 1000), ("video", None, 1000)))
+    assert doc.synchronization is not None
     assert doc.synchronization.reason == "missing_media_clock"
+    assert doc.synchronization.segments[0].file_timing is not None
     assert doc.synchronization.segments[0].file_timing.started_at == BASE
     assert all(t.offset_sec is None for t in doc.tracks)
     assert file_timing(SimpleNamespace(duration=-1, started_at=0)) == dict(
@@ -167,7 +193,7 @@ def test_segments_and_variable_frame_times():
     sync = result["module_quality"]["synchronization"]
     assert sync["gaps"] == [dict(kind="video", start_ms=900, end_ms=1500)]
     assert playback_positions(result, 970) is None
-    assert playback_positions(result, 1810)["playback_ms"] == 310
+    assert playback_ms(result, 1810) == 310
     assert any(r["start_ms"] == 1810 and r["source"]["timestamp_ms"] == 310.25 for r in result["evidence"])
     assert all(e["end_ms"] <= 900 or e["start_ms"] >= 1500 for w in result["timeline"] for e in w["concurrent_events"])
 
@@ -175,6 +201,7 @@ def test_segments_and_variable_frame_times():
 @pytest.mark.parametrize("error", ["clock_drift", "different_clocks", "discontinuous_media", "nonmonotonic_clock"])
 def test_failed_reference(error):
     media = state(("audio", 0, 1800000), ("video", 95, 1800000))
+    assert "media_clock" in media["tracks"]["T1"]
     clock = media["tracks"]["T1"]["media_clock"]
     if error == "clock_drift":
         clock["anchors"][1]["shared_ns"] += 100_000_000
@@ -185,6 +212,7 @@ def test_failed_reference(error):
     else:
         clock["anchors"][1]["playback_ns"] = 0
     doc, _, _ = verify(media)
+    assert doc.synchronization is not None
     assert doc.synchronization.reason == error
     assert all(t.offset_sec is None for t in doc.tracks)
 
@@ -192,14 +220,16 @@ def test_failed_reference(error):
 def test_long_reference_and_conflicting_duration():
     media = state(("audio", 0, 1800000), ("video", 95, 1800000))
     sparse, _, _ = verify(deepcopy(media))
+    assert sparse.synchronization is not None
     assert sparse.synchronization.reason == "sparse_clock_anchors"
     for track in media["tracks"].values():
+        assert "media_clock" in track
         clock = track["media_clock"]
         start = clock["anchors"][0]["shared_ns"]
         clock["anchors"] = [dict(playback_ns=t, shared_ns=start + t) for t in range(0, 1800000000001, 60000000000)]
     doc, _, _ = verify(media)
     result = fuse_recording(manifest=doc, duration_ms=1800095, video_by_index={1: video(1799820)})
-    assert playback_positions(result, 1799915)["playback_ms"] == 1799820
+    assert playback_ms(result, 1799915) == 1799820
     assert result["evidence"][0]["end_ms"] == 1800095
     assert run(doc)["module_quality"]["synchronization"]["reason"] == "inconsistent_analytics_clock"
 
@@ -210,6 +240,7 @@ def test_binding_and_provenance():
     changed["media_state"]["tracks"]["T1"]["egress_id"] = "unknown"
     with pytest.raises(Rejected):
         validate_manifest(event, changed, doc, "private")
+    assert doc.synchronization is not None and doc.synchronization.segments[0].media is not None
     doc.synchronization.segments[0].media.uncertainty_ns += 1
     with pytest.raises(Rejected):
         validate_manifest(event, row, doc, "private")
@@ -303,6 +334,7 @@ def test_reference_recording(name, skip_audio, skip_video):
     assert len(local_v) == 75
     media = state(("audio", a0, pts(raw_a[-1]) - a0), ("video", v0, pts(raw_v[-1]) - v0))
     for t in media["tracks"].values():
+        assert "media_clock" in t
         t["media_clock"]["source"] = "shared_media_pts"
         t["media_clock"]["anchors"].pop(1)
     doc, _, _ = verify(media)
@@ -325,10 +357,7 @@ def test_reference_recording(name, skip_audio, skip_video):
     errors_a = [abs(r["start_ms"] + origin - pts(raw_a[i * 10])) for i, r in enumerate(mapped_a, 1)]
     raw_errors = [abs(a0 + cuts[i] * 1000 - pts(raw_a[i * 10])) for i in range(1, 15)]
     errors_v = [abs(r["start_ms"] + origin - pts(raw_v[i * 5])) for i, r in enumerate(mapped_v, 1)]
-    playback = [
-        abs(playback_positions(result, pts(raw_v[i * 5]) - origin)["playback_ms"] - pts(local_v[i * 5]))
-        for i in range(1, 15)
-    ]
+    playback = [abs(playback_ms(result, pts(raw_v[i * 5]) - origin) - pts(local_v[i * 5])) for i in range(1, 15)]
     print(
         "offset, audio MAE/max, video max, playback max, raw audio max (ms)",
         v0 - a0,

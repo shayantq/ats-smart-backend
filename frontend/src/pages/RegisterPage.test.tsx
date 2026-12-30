@@ -64,7 +64,7 @@ test("حذف حساب کارجو: تأیید دومرحله‌ای، DELETE و �
   const user = userEvent.setup();
   renderWithProviders(<App />);
 
-  await user.click(await screen.findByRole("tab", { name: "پروفایل" }));
+  await user.click(await screen.findByRole("link", { name: "پروفایل" }));
   await user.click(await screen.findByRole("button", { name: "حذف حساب" }));
   await user.click(screen.getByRole("button", { name: "بله، حسابم برای همیشه حذف شود" }));
 

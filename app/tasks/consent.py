@@ -9,12 +9,14 @@ from urllib.parse import urlsplit
 from typing import TypedDict
 from uuid import UUID, uuid4
 
+from redis.exceptions import RedisError
 from sqlalchemy import text
 
 from app.core.config import settings
 from app.core.email_service import send_email
 from app.core.pool_consent import ACTIVE, close, digest, event, execute, locked, schedule, state
 from app.core.pool_retention import cleanup, delete_object, review
+from app.core.queue import QUEUE_NOTIFICATIONS, get_task_queue
 from app.core.tenancy import get_tenant_context
 from app.db.session import AsyncSessionLocal, worker_session_factory
 from app.tasks.mentions import dispatch_batch
@@ -34,7 +36,19 @@ RETRY = text(
 )
 
 
+# Keep at most two batches ahead of the worker in normal operation. This is
+# backpressure, not a distributed lock: concurrent relays may each add a batch.
+CONSENT_HIGH_WATER = 64
+
+
 async def dispatch_consents(sessions=AsyncSessionLocal):
+    try:
+        waiting = await asyncio.to_thread(lambda: get_task_queue(QUEUE_NOTIFICATIONS).count)
+    except RedisError:
+        # Preserve the durable retry path when Redis cannot be reached.
+        waiting = 0
+    if waiting >= CONSENT_HIGH_WATER:
+        return 0
     return await dispatch_batch(sessions, CLAIM, RETRY, process_consent, "pool_consent")
 
 

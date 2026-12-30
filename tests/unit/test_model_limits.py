@@ -28,8 +28,13 @@ async def test_gateway_limits_requires_auth_and_hashes_the_loaded_file_once(tmp_
         app.state.engine = engine
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
             assert (await client.get("/v1/limits")).status_code in (401, 403)
-            route = next(route for route in app.routes if route.path == "/v1/limits")
-            app.dependency_overrides[route.dependant.dependencies[0].call] = lambda: object()
+            from fastapi.routing import APIRoute
+
+            route = next(route for route in app.routes if isinstance(route, APIRoute) and route.path == "/v1/limits")
+            assert isinstance(route, APIRoute)
+            dependency = route.dependant.dependencies[0].call
+            assert dependency is not None
+            app.dependency_overrides[dependency] = lambda: object()
             payload = (await client.get("/v1/limits")).json()
     assert payload == dict(
         context_limit=engine.context,
@@ -73,6 +78,7 @@ async def test_fetch_limits_falls_back_without_retry_or_uses_ttl(monkeypatch, re
     monkeypatch.setattr(limits.httpx, "AsyncClient", mock_client)
     result = await limits.fetch_limits()
     if case == "ok":
+        assert result is not None
         assert result.model_dump(exclude_none=True) == response_data
         assert (await limits.fetch_limits()) is result
         assert len(calls) == 1

@@ -202,6 +202,7 @@ def test_parser_does_not_fall_back_to_unsupported_work_or_generic_email():
     parsed = parse_resume_text("JANE DOE\nhelp@example.invalid\nEXPERIENCE\nUnclear record", reference=NOW)
     assert parsed.work_experience == []
     assert parsed.personal_info.email is None
+    assert parsed.structured is not None
     assert "employment_section_without_supported_records" in parsed.structured.warnings
 
 

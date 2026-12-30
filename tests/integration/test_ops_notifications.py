@@ -139,12 +139,14 @@ async def test_mark_all_read(env):
 
 
 def test_resolved_alert_message_format():
-    alert = AlertmanagerAlert(
-        status="resolved",
-        labels={"alertname": "ApiHighErrorRate", "severity": "critical"},
-        annotations={"summary": "نرخ خطاهای سرور (5xx) بالای ۵٪ است"},
-        startsAt="2026-10-08T10:00:00Z",
-        endsAt="2026-10-08T10:07:00Z",
+    alert = AlertmanagerAlert.model_validate(
+        dict(
+            status="resolved",
+            labels={"alertname": "ApiHighErrorRate", "severity": "critical"},
+            annotations={"summary": "نرخ خطاهای سرور (5xx) بالای ۵٪ است"},
+            startsAt="2026-10-08T10:00:00Z",
+            endsAt="2026-10-08T10:07:00Z",
+        )
     )
     title, content = format_alert_message(alert)
     assert title == "✅ [برطرف شد] ApiHighErrorRate"

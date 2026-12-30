@@ -11,7 +11,7 @@ async function main(){
  await page.locator("#login-email").fill("hr@example.org");
  await page.locator("#login-password").fill(process.env.E2E_PASSWORD);
  await button("ورود").click();
- await page.getByRole("tab",{name:"کمپین‌ها"}).click();
+ await page.getByRole("link",{name:"کمپین‌ها"}).click();
  await button("کمپین جدید").click();
  await page.getByLabel("نام کمپین").fill("آزمون "+Date.now());
  await page.getByLabel("Pool",{exact:true}).check();

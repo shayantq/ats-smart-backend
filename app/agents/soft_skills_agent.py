@@ -97,7 +97,7 @@ def run_soft_skills_agent(
     passive = sum(
         1 for sentence in sentences if lexicon["passive_en"].search(sentence) or lexicon["passive_fa"].search(sentence)
     )
-    dominant = max(tone_rates, key=tone_rates.get) if any(tone_rates.values()) else "neutral"
+    dominant = max(tone_rates, key=tone_rates.__getitem__) if any(tone_rates.values()) else "neutral"
     tone = ToneProfile(
         **tone_rates,
         passive_voice_ratio=round(passive / len(sentences), 2) if sentences else 0.0,

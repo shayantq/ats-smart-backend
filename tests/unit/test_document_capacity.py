@@ -26,7 +26,7 @@ async def test_cancelled_preview_holds_capacity_until_render_finishes(monkeypatc
         return {"page": 1}
 
     monkeypatch.setattr(applications, "render_document_page", render)
-    db = SimpleNamespace(
+    db = AsyncMock(
         execute=AsyncMock(
             return_value=SimpleNamespace(scalar_one_or_none=lambda: SimpleNamespace(file_url="synthetic.pdf"))
         )

@@ -153,6 +153,8 @@ def _rationale(score: int, matched: list[str], missing: list[str], experience: d
 
 def build_output(source: PairSource, redactor: Redactor) -> str:
     analysis = source.analysis or {}
+    if source.score_ai is None:
+        raise ValueError("missing_score")
     score = int(source.score_ai)
     matched, missing = _skills(analysis, source.job)
     experience = _experience(analysis, redactor)

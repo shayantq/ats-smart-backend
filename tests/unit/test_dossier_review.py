@@ -59,7 +59,7 @@ def test_rejection_of_account_edit_missing_evidence_and_private_correction():
         dict(target="identity.name", evidence_text=""),
     ]:
         with pytest.raises(ValidationError):
-            ReviewEventInput(**(base | change))
+            ReviewEventInput.model_validate(base | change)
 
 
 def test_revision_comparison_never_compares_unrelated_policies():
@@ -112,6 +112,7 @@ def test_version_diff_preserves_old_and_new_values_and_source_evidence():
     after = copy.deepcopy(before)
     after["parsed_data"]["structured"]["identity"]["name"]["value"] = "Mira Hart"
     differences = compare_payloads(before, after)
+    assert isinstance(differences["field_changes"], list)
     name = next(c for c in differences["field_changes"] if c["field"] == "identity.name")
     assert name["before"]["value"] == "MIRA HART" and name["after"]["value"] == "Mira Hart"
     assert name["before"]["evidence"] == ["MIRA HART"]
@@ -120,4 +121,5 @@ def test_version_diff_preserves_old_and_new_values_and_source_evidence():
 def test_waiting_queue_is_not_reported_as_expired_processing():
     from app.tasks.resume_model import public_state
 
-    assert public_state({"status": "queued", "expires_at": 0})["status"] == "queued"
+    state = public_state({"status": "queued", "expires_at": 0})
+    assert state is not None and state["status"] == "queued"

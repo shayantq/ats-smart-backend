@@ -26,8 +26,11 @@ _CORPUS = [
 
 def build_test_tokenizer(directory: Path) -> str:
     tokenizer = Tokenizer(models.BPE())
-    tokenizer.pre_tokenizer = pre_tokenizers.ByteLevel(add_prefix_space=False)
-    tokenizer.decoder = decoders.ByteLevel()
+    # افزونهٔ بومی این دو ویژگی را قابل نوشتن می‌سازد، برخلاف اعلان فقط‌خواندنی نسخهٔ نصب‌شده.
+    setattr(tokenizer, "pre_tokenizer", pre_tokenizers.ByteLevel(add_prefix_space=False))
+    setattr(tokenizer, "decoder", decoders.ByteLevel())
+    assert isinstance(tokenizer.pre_tokenizer, pre_tokenizers.ByteLevel)
+    assert isinstance(tokenizer.decoder, decoders.ByteLevel)
     trainer = trainers.BpeTrainer(
         vocab_size=600,
         initial_alphabet=pre_tokenizers.ByteLevel.alphabet(),

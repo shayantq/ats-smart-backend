@@ -131,7 +131,7 @@ async def test_upload_runs_the_multi_agent_pipeline_through_the_rq_queue(
     assert jobs[0].args == (str(application_id), file_url)
 
     # همان کاری که Worker با این ورودی انجام می‌دهد (روی Session تراکنشی تست)
-    await resume_processing._process_resume_async(*jobs[0].args, _SharedSessionFactory(db_session))
+    await resume_processing._process_resume_async(jobs[0].args[0], jobs[0].args[1], _SharedSessionFactory(db_session))
 
     raw = (
         (

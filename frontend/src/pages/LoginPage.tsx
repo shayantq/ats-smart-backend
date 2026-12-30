@@ -1,3 +1,4 @@
+import { Layers3 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { ApiError } from "../services/apiClient";
 import { fetchCurrentUser, login } from "../services/authApi";
@@ -38,6 +39,10 @@ export default function LoginPage({ notice = null, initialEmail = "", onRegister
         setErrorMessage("ایمیل یا رمز عبور نادرست است.");
       } else if (error instanceof ApiError && error.status === 429) {
         setErrorMessage("تعداد تلاش‌های ورود زیاد بوده؛ یک دقیقه‌ی دیگر دوباره امتحان کنید.");
+      } else if (error instanceof ApiError && error.status === 422) {
+        setErrorMessage("قالب ایمیل را بررسی کنید و دوباره تلاش کنید.");
+      } else if (error instanceof ApiError && error.status >= 500) {
+        setErrorMessage("سرویس ورود موقتاً در دسترس نیست. کمی بعد دوباره تلاش کنید.");
       } else {
         setErrorMessage("ارتباط با سرور برقرار نشد. لطفاً دوباره تلاش کنید.");
       }
@@ -47,12 +52,13 @@ export default function LoginPage({ notice = null, initialEmail = "", onRegister
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-100 dark:bg-slate-900 p-4">
+    <main className="auth-page flex min-h-screen items-center justify-center bg-slate-100 dark:bg-slate-900 p-4">
       <form
         onSubmit={handleSubmit}
         aria-labelledby="login-title"
         className="w-full max-w-sm rounded-xl border border-slate-200 dark:border-slate-500 bg-white dark:bg-slate-800 p-6 shadow-sm"
       >
+        <Layers3 aria-hidden="true" size={42} className="auth-mark" />
         <h1 id="login-title" className="mb-1 text-xl font-bold text-slate-800 dark:text-slate-200">
           ورود به ATS Smart
         </h1>
@@ -68,7 +74,7 @@ export default function LoginPage({ notice = null, initialEmail = "", onRegister
           ایمیل
         </label>
         <input
-          id="login-email"
+          id="login-email" name="email" spellCheck={false}
           type="email"
           dir="ltr"
           autoComplete="username"
@@ -82,7 +88,7 @@ export default function LoginPage({ notice = null, initialEmail = "", onRegister
           رمز عبور
         </label>
         <input
-          id="login-password"
+          id="login-password" name="password"
           type="password"
           dir="ltr"
           autoComplete="current-password"
@@ -109,7 +115,7 @@ export default function LoginPage({ notice = null, initialEmail = "", onRegister
           <button
             type="button"
             onClick={onRegisterClick}
-            className="mt-3 w-full text-center text-xs font-semibold text-blue-600 dark:text-blue-300 hover:underline"
+            className="mt-3 min-h-11 w-full text-center text-xs font-semibold text-blue-600 dark:text-blue-300 hover:underline"
           >
             کارجو هستید و حساب ندارید؟ ثبت‌نام
           </button>

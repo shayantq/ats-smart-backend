@@ -37,18 +37,18 @@ function mockStaff(role: string) {
   return fetchMock;
 }
 
-test("HR از تب «ثبت آگهی» آگهی می‌سازد و همان آگهی در بورد انتخاب می‌شود", async () => {
+test("HR از مسیر «ثبت آگهی» آگهی می‌سازد و همان آگهی در بورد انتخاب می‌شود", async () => {
   const fetchMock = mockStaff("HR_Manager");
   const user = userEvent.setup();
   renderWithProviders(<App />);
 
-  await user.click(await screen.findByRole("button", { name: "ثبت اولین آگهی" }));
+  await user.click(await screen.findByRole("link", { name: "ثبت اولین آگهی" }));
   await user.type(screen.getByLabelText(/عنوان آگهی/), "Backend Developer");
   await user.selectOptions(screen.getByLabelText("سطح ارشدیت"), "senior");
   await user.type(screen.getByLabelText("موقعیت مکانی"), "Tehran");
   await user.click(screen.getByRole("button", { name: "انتشار آگهی" }));
 
-  await waitFor(() => expect(screen.getByRole("tab", { name: "بورد کانبان" })).toHaveAttribute("aria-selected", "true"));
+  await waitFor(() => expect(screen.getByRole("link", { name: "بورد کانبان" })).toHaveAttribute("aria-current", "page"));
   expect(await screen.findByRole("option", { name: "Backend Developer" })).toBeInTheDocument();
   const post = fetchMock.mock.calls.find(([url, init]) => String(url).endsWith("/jobs/") && init?.method === "POST");
   expect(JSON.parse(post?.[1]?.body as string)).toEqual({
@@ -60,10 +60,13 @@ test("HR از تب «ثبت آگهی» آگهی می‌سازد و همان آگ
 });
 
 test("مصاحبه‌کننده تب ثبت آگهی را نمی‌بیند", async () => {
-  mockStaff("Interviewer");
+  history.replaceState(null,"","/");
+  const requests=mockStaff("Interviewer");
   renderWithProviders(<App />);
 
-  expect(await screen.findByRole("tab", { name: "بورد کانبان" })).toBeInTheDocument();
-  expect(screen.queryByRole("tab", { name: "ثبت آگهی" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "ثبت اولین آگهی" })).not.toBeInTheDocument();
+  expect(await screen.findByRole("link", { name: "مصاحبه‌های امروز" })).toHaveAttribute("aria-current","page");
+  expect(screen.queryByRole("link",{name:"بورد کانبان"})).not.toBeInTheDocument();
+  expect(requests.mock.calls.some(([url])=>String(url).includes("/applications"))).toBe(false);
+  expect(screen.queryByRole("link", { name: "ثبت آگهی" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "ثبت اولین آگهی" })).not.toBeInTheDocument();
 });

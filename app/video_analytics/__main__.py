@@ -69,7 +69,8 @@ class ModelSession:
     def __exit__(self, *exc):
         self._models.clear()
         stack, self._stack = self._stack, None
-        stack.__exit__(*exc)
+        if stack is not None:
+            stack.__exit__(*exc)
 
     @contextmanager
     def job(self):
@@ -82,6 +83,8 @@ class ModelSession:
 
     def get(self, name, path, factory):
         # مسیرها در طول عمر جلسه فقط خواندنی هستند. تغییر فایل نیاز به جلسه تازه دارد.
+        if self._stack is None:
+            raise RuntimeError("session_not_open")
         info = path.stat()
         key = path.resolve(), info.st_ino, info.st_size, info.st_mtime_ns
         if name not in self._models:

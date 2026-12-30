@@ -204,3 +204,34 @@ async def test_bulk_snapshot(campaign):
     first = (await client.get(path + "recipients/", headers=hr)).json()
     second = (await client.get(path + "recipients/?cursor=" + first["next"], headers=hr)).json()
     assert len({r["id"] for r in first["items"] + second["items"]}) == 50
+
+
+async def test_segment_tags_and_snapshot(campaign):
+    client, hr, owner, other, draft, data, _ = campaign
+    url = BASE + "audience/"
+    assert (await client.post(url, headers=owner, json=draft["audience"])).status_code == 403
+    tag = await sql(
+        data,
+        """INSERT INTO candidate_tags(id,tenant_id,name,created_by)
+         VALUES(gen_random_uuid(),:t,'API',:u) RETURNING id""",
+    )
+    draft["audience"]["tags"] = [str(tag)]
+    assert (await client.post(url, headers=other, json=draft["audience"])).status_code == 404
+    assert (await client.post(url, headers=hr, json=draft["audience"])).json()["total"] == 0
+    await sql(
+        data,
+        """INSERT INTO candidate_tag_links(id,tenant_id,candidate_id,application_id,tag_id,added_by)
+        SELECT gen_random_uuid(),:t,candidate_id,id,(SELECT id FROM candidate_tags WHERE tenant_id=:t AND name='API'),:u
+        FROM applications WHERE id=:a""",
+    )
+    counts = (await client.post(url, headers=hr, json=draft["audience"])).json()
+    assert counts["total"] == 1
+    created = (await client.post(BASE, headers=hr, json=draft)).json()
+    path = BASE + created["id"] + "/approve/"
+    assert len((await client.get(BASE + "?search=آزمایش&status=draft", headers=hr)).json()["items"]) == 1
+    assert not (await client.get(BASE + "?search=absent", headers=hr)).json()["items"]
+    payload = dict(revision=created["revision"], audience_version="0" * 64)
+    assert (await client.post(path, headers=hr, json=payload)).status_code == 409
+    assert await sql(data, "SELECT count(*) FROM campaign_recipients") == 0
+    payload["audience_version"] = counts["audience_version"]
+    assert (await client.post(path, headers=hr, json=payload)).status_code == 200

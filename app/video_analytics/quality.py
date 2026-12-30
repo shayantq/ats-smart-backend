@@ -160,7 +160,7 @@ class QualityMonitor:
         # مقایسه با آغاز بازه، تا حرکت آرام یا موضعی در میانگین کل محو نشود.
         probe = cv2.resize(gray, (160, 90), interpolation=cv2.INTER_AREA)
         changed = gap or self.anchor is None
-        if not changed:
+        if not changed and self.anchor is not None:
             delta = cv2.absdiff(probe, self.anchor)
             changed = delta.mean() > limits.freeze_mean_delta or (
                 delta.reshape(9, 10, 16, 10).mean(axis=(1, 3)).max() > limits.freeze_block_delta

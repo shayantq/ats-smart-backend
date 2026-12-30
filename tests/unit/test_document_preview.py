@@ -4,6 +4,7 @@ import base64
 import hashlib
 
 import fitz
+from pymupdf import utils
 import pytest
 
 from app.core.document_preview import PreviewError, render_document_page
@@ -11,8 +12,8 @@ from app.core.document_preview import PreviewError, render_document_page
 
 def test_render_matches_unrotated_crop_geometry_and_is_bounded(tmp_path, monkeypatch):
     doc = fitz.open()
-    page = doc.new_page(width=600, height=900)
-    page.insert_text((30, 60), "Synthetic resume")
+    page = utils.new_page(doc, width=600, height=900)
+    utils.insert_text(page, (30, 60), "Synthetic resume")
     page.set_cropbox(fitz.Rect(10, 20, 590, 880))
     page.set_rotation(90)
     path = tmp_path / "synthetic.pdf"
@@ -23,6 +24,7 @@ def test_render_matches_unrotated_crop_geometry_and_is_bounded(tmp_path, monkeyp
     result = render_document_page("local", 1, digest)
     assert result["width"] == 580 and result["height"] == 860
     assert result["file_sha256"] == digest and result["pages"] == 1
+    assert isinstance(result["image"], str)
     image = fitz.Pixmap(base64.b64decode(result["image"].split(",", 1)[1]))
     assert image.width <= 960 and image.height <= 1440
     with pytest.raises(PreviewError, match="") as error:

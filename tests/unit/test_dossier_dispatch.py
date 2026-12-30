@@ -25,6 +25,7 @@ async def test_atomic_enqueue_under_concurrent_dispatch_does_not_duplicate(monke
     assert set(results) == {claim}
     assert task_queue.job_ids == [claim]
     job = task_queue.fetch_job(claim)
+    assert job is not None
     assert job.timeout == 300 and job.retries_left == 2 and job.retry_intervals == [60, 300]
     assert job.description == "resume_reanalysis"
 

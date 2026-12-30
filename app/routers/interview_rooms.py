@@ -129,6 +129,8 @@ async def join_room(interview_id: UUID, actor=Depends(get_current_user), db=Depe
         if not can_join(interview):
             raise HTTPException(409, "این مصاحبه پایان یافته است.")
         initialize_room(interview)
+        if not interview.room_id:
+            raise HTTPException(409, "اتاق مصاحبه آماده نیست.")
         if interview.room_opened_at is None:
             # کنترل ظرفیت میان همه Podها به قفل تراکنشی دیتابیس متکی است.
             await db.execute(select(func.pg_advisory_xact_lock(71642025)))
@@ -256,12 +258,15 @@ async def room_events(socket: WebSocket, interview_id: UUID):
                     async with system_scope(db):
                         binding = await bind_room(db, interview_id, actor)
                         interview = binding.interview
-                        if verify_media and not verify_room_token(
-                            auth.room_token,
-                            interview.room_id,
-                            binding.identity,
-                            str(interview.tenant_id),
-                            str(interview.id),
+                        if verify_media and (
+                            not interview.room_id
+                            or not verify_room_token(
+                                auth.room_token,
+                                interview.room_id,
+                                binding.identity,
+                                str(interview.tenant_id),
+                                str(interview.id),
+                            )
                         ):
                             raise ValueError()
                         return room_channel(interview.tenant_id, interview.id), snapshot(binding)

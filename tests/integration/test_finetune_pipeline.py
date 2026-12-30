@@ -132,6 +132,7 @@ async def test_resume_is_linked_to_application_by_score(db_session):
     linked = [source for source in sources if not source.ambiguous_link and source.score_ai is not None]
     assert linked
     for source in linked:
+        assert source.analysis is not None
         assert round(source.analysis["matching"]["score"]) == source.score_ai
 
 

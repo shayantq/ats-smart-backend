@@ -63,8 +63,8 @@ export default function PoolConsentPage({ token, base }: { token: string; base: 
   }
 
   return (
-    <main lang="fa" dir="rtl" className="min-h-screen bg-slate-100 px-4 py-12 text-slate-900">
-      <section aria-busy={busy} className="mx-auto max-w-lg space-y-5 break-words rounded-2xl bg-white p-6 leading-8 shadow">
+    <main lang="fa" dir="rtl" className="min-h-screen bg-paper px-4 py-12 text-ink">
+      <section aria-busy={busy} className="mx-auto max-w-lg space-y-5 break-words rounded-2xl bg-[var(--surface)] p-6 leading-8 shadow">
         <h1 className="text-xl font-bold">رضایت نگهداری اطلاعات در استخر استعداد</h1>
         <p role="status">{done || (busy ? "در حال بررسی…" : "")}</p>
         {!valid && <p role="alert">پیوند کامل نیست. آن را دوباره از ایمیل باز کنید.</p>}

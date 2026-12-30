@@ -138,6 +138,8 @@ def test_thresholds_come_from_settings(monkeypatch):
 
 
 def test_haversine_distance():
+    assert TEHRAN.latitude is not None and TEHRAN.longitude is not None
+    assert FRANKFURT.latitude is not None and FRANKFURT.longitude is not None
     distance = geoip.haversine_km(TEHRAN.latitude, TEHRAN.longitude, FRANKFURT.latitude, FRANKFURT.longitude)
     assert 3_700 < distance < 3_850  # ~۳۷۶۵ کیلومتر
 
@@ -145,6 +147,25 @@ def test_haversine_distance():
 # ---------------------------------------------------------------------------
 # GeoIP: نبود دیتابیس یا IP خصوصی هرگز ورود را از کار نمی‌اندازد
 # ---------------------------------------------------------------------------
+def test_geoip_discards_invalid_metadata_without_losing_valid_fields(monkeypatch):
+    from unittest.mock import Mock
+
+    reader = Mock()
+    monkeypatch.setattr(geoip, "_reader", lambda: reader)
+    reader.get.return_value = {
+        "country": {"iso_code": "IR", "names": None},
+        "city": False,
+        "location": {"latitude": True, "longitude": 181},
+    }
+    result = geoip.lookup("8.8.8.8")
+    assert result is not None and result.country_code == "IR"
+    assert result.city is None and result.country is None
+    assert result.latitude is None and result.longitude is None
+    reader.get.return_value = {"location": {"latitude": 0, "longitude": -180}}
+    result = geoip.lookup("8.8.8.8")
+    assert result is not None and result.latitude == 0 and result.longitude == -180
+
+
 def test_geoip_without_database_returns_none(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "GEOIP_DB_PATH", str(tmp_path / "missing.mmdb"))
     geoip.reset_reader_cache()
@@ -246,6 +267,7 @@ async def test_reusing_an_old_refresh_token_revokes_the_whole_session(redis, mon
     assert not await redis.exists(f"session:{created.session_id}")
     assert await redis.exists(f"revoked_refresh:{rotated.new_refresh_jti}")  # توکن جدید (دست مهاجم) هم باطل
     with pytest.raises(sessions.SessionInvalid):
+        assert rotated.new_refresh_jti is not None
         await sessions.rotate_refresh(session_id=created.session_id, jti=rotated.new_refresh_jti, user_id="user-1")
 
 

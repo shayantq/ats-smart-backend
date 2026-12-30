@@ -1,3 +1,6 @@
+import PoolOffer,{type Rejection} from "./jobs/PoolOffer";
+import { Columns3, Keyboard, ChevronLeft, ChevronRight } from "lucide-react";
+import { EmptyState } from "./WorkspaceUI";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import KanbanColumn from "./KanbanColumn";
@@ -12,9 +15,11 @@ import { ApiError } from "../services/apiClient";
 
 interface KanbanBoardProps {
   jobId: string;
+  scope?:string;
 }
 
-export default function KanbanBoard({ jobId }: KanbanBoardProps) {
+export default function KanbanBoard({ jobId,scope }: KanbanBoardProps) {
+  const [offers,setOffers]=useState<Rejection[]>([]);
   const queryClient = useQueryClient();
   const [draggedApplication, setDraggedApplication] = useState<ApplicationListItem | null>(null);
   const canManage = useAppSelector(state => ["Admin", "HR_Manager"].includes(state.auth.user?.role ?? ""));
@@ -50,6 +55,34 @@ export default function KanbanBoard({ jobId }: KanbanBoardProps) {
     });
     return grouped;
   }, [applications]);
+
+  const [stage,setStage]=useState(0);
+  const jump=(index:number)=>{
+    const el=board.current, target=el?.children[index];
+    if(!el||!target)return;
+    el.scrollTo?.({left:el.scrollLeft+target.getBoundingClientRect().right-el.getBoundingClientRect().right,behavior:"instant"});
+    setStage(index);
+  };
+  useLayoutEffect(()=>{
+    const el=board.current
+    if(!el||isLoading||isError||!window.matchMedia)return
+    const media=window.matchMedia("(max-width:680px)")
+    const update=()=>{
+      if(!media.matches)return;
+      const right=el.getBoundingClientRect().right;
+      const distances=Array.from(el.children,c=>Math.abs(c.getBoundingClientRect().right-right));
+      const i=distances.indexOf(Math.min(...distances));if(i>=0)setStage(i);
+    };
+    const position=()=>{
+      if(!media.matches)return;
+      const i=Array.from(el.children).findIndex(c=>c.getAttribute("data-empty")==="false");
+      jump(Math.max(i,0));
+    };
+    position();
+    el.addEventListener("scroll",update,{passive:true});
+    media.addEventListener?.("change",position);
+    return ()=>{el.removeEventListener("scroll",update);media.removeEventListener?.("change",position)};
+  },[isLoading,isError,jobId])
 
   function focusCard(id: string) {
     const item=applications.find(item=>item.application_id===id);
@@ -90,6 +123,10 @@ export default function KanbanBoard({ jobId }: KanbanBoardProps) {
     },
     onSuccess: (_result, variables, context) => {
       const name = context?.original?.candidate_name ?? "کارجو";
+      if(scope&&_result?.new_status==="Rejected"&&_result.application_id===variables.applicationId&&variables.newStatus==="Rejected"){
+       setOffers(prev=>prev.some(e=>e.id===variables.applicationId)?prev:[...prev,{id:variables.applicationId,name}])
+      }
+      if(scope)void queryClient.invalidateQueries({queryKey:["suggested-talent",scope,jobId]});
       setAnnouncement(`وضعیت ${name} با موفقیت به ${label(variables.newStatus)} تغییر کرد.`);
     },
     // در هر دو حالت، داده را با نسخه‌ی واقعی سرور همگام می‌کنیم
@@ -162,7 +199,7 @@ export default function KanbanBoard({ jobId }: KanbanBoardProps) {
   }
 
   function handleDragStart(_event: DragEvent<HTMLDivElement>, application: ApplicationListItem) {
-    if (!canManage || busy.current) { _event.preventDefault(); return; }
+    if (!canManage || busy.current || !allowedDestinations(application.current_status).length) { _event.preventDefault(); return; }
     setDraggedApplication(application);
   }
 
@@ -185,20 +222,18 @@ export default function KanbanBoard({ jobId }: KanbanBoardProps) {
 
   if (!jobId) {
     return (
-      <p className="rounded-lg border border-dashed border-slate-500 dark:border-slate-500 p-6 text-center text-sm text-slate-600 dark:text-slate-300">
-        برای مشاهده‌ی بورد، ابتدا یک آگهی شغلی انتخاب کنید.
-      </p>
+      <EmptyState icon={Columns3} title="برای مشاهده‌ی بورد، ابتدا یک آگهی شغلی انتخاب کنید."><p>با ثبت اولین آگهی می‌توانید درخواست‌ها را در مراحل استخدام پیگیری کنید.</p></EmptyState>
     );
   }
 
   if (isLoading) {
-    return <p className="p-6 text-center text-sm text-slate-600 dark:text-slate-300">در حال بارگذاری بورد...</p>;
+    return <p role="status" className="board-wait">در حال بارگذاری بورد...</p>;
   }
 
   if (isError) {
     return (
       <div role="alert" className="border border-red-200 dark:border-red-400 p-6 text-sm text-red-700 dark:text-red-300">
-        <p>خطا در دریافت لیست درخواست‌ها. اتصال به سرور را بررسی کنید.</p>
+        <p>{pages.some(p=>p.error instanceof ApiError&&p.error.status===403)?"اجازه مشاهده این درخواست‌ها را ندارید.":"خطا در دریافت لیست درخواست‌ها. اتصال به سرور را بررسی کنید."}</p>
         <button className="mt-3 border border-slate-500 px-3 py-2" onClick={()=>{pages.filter(query=>query.isError).forEach(query=>void query.refetch());}}>تلاش مجدد</button>
       </div>
     );
@@ -206,7 +241,14 @@ export default function KanbanBoard({ jobId }: KanbanBoardProps) {
 
   return (
     <>
-    <p id={instructions} className="mb-4 text-caption text-muted">روی کنترل تغییر وضعیت: بالا و پایین برای کارت‌های همان ستون، چپ برای ستون بعدی و راست برای قبلی. Enter یا فاصله برای انتخاب مقصد؛ جهت‌ها برای تغییر مقصد، Enter یا فاصله برای تأیید و Escape برای انصراف. مشاهدهٔ پرونده دکمهٔ جداگانه دارد.</p>
+    <label className="board-stage-switch">مرحله
+    <select value={stage} onChange={e=>jump(Number(e.target.value))}>
+    {STATUS_COLUMNS.map(({label,value},i)=><option key={value} value={i}>{label} · {counts.data?.[value]?.toLocaleString("fa-IR")??"…"}</option>)}
+    </select></label>
+    {scope&&canManage&&offers[0]&&<PoolOffer key={offers[0].id} scope={scope} event={offers[0]} done={msg=>{setOffers(prev=>prev.filter(e=>e.id!==offers[0].id));if(msg)setAnnouncement(msg)}}/>}
+    <div className="board-tools">
+    <details className="board-guide"><summary><Keyboard aria-hidden size={16}/> راهنمای جابه‌جایی با صفحه‌کلید</summary><p id={instructions} className="mb-4 text-caption text-muted">روی کنترل تغییر وضعیت: بالا و پایین برای کارت‌های همان ستون، چپ برای ستون بعدی و راست برای قبلی. Enter یا فاصله برای انتخاب مقصد؛ جهت‌ها برای تغییر مقصد، Enter یا فاصله برای تأیید و Escape برای انصراف. مشاهدهٔ پرونده دکمهٔ جداگانه دارد.</p></details>
+    <div>{[1,-1].map(step=><button type="button" key={step} aria-label={step===1?"مراحل قبلی":"مراحل بعدی"} onClick={()=>{const el=board.current;if(el)el.scrollBy({left:step*el.clientWidth*.75})}}>{step===1?<ChevronRight size={18}/>:<ChevronLeft size={18}/>}</button>)}</div></div>
     <p role="status" aria-live="polite" aria-atomic="true" className="mb-3 text-sm text-ink">{announcement}</p>
     <div ref={board} role="region" data-testid="kanban-board" aria-describedby={instructions} aria-label="مراحل استخدام؛ برای دیدن مراحل بیشتر افقی پیمایش کنید" tabIndex={0} className="flex max-w-full min-w-0 items-start gap-3 overflow-x-auto overscroll-x-contain pb-5">
       {STATUS_COLUMNS.map((column,index) => (
@@ -224,14 +266,21 @@ export default function KanbanBoard({ jobId }: KanbanBoardProps) {
           onDragStart={handleDragStart}
           onDragEnd={handleDragEnd}
           onDropOnColumn={handleDropOnColumn}
-          cardControls={application => ({onOpenDossier:()=>{dossierTrigger.current=document.activeElement;setDossier(application);},canDrag:canManage && !statusMutation.isPending, moveLabel:choice?.id === application.application_id ? `مقصد: ${label(choice.target)}؛ تأیید با Enter` : undefined,
-            moveControl:{'data-move-id':application.application_id, 'aria-label':choice?.id === application.application_id ? `مقصد: ${label(choice.target)}؛ تأیید با Enter؛ ${application.candidate_name}` : `تغییر وضعیت ${application.candidate_name}؛ ${label(application.current_status)}`, 'aria-describedby':instructions,
+          cardControls={application => ({onOpenDossier:()=>{dossierTrigger.current=document.activeElement;setDossier(application);},canDrag:canManage && !statusMutation.isPending && allowedDestinations(application.current_status).length>0, moveLabel:choice?.id === application.application_id ? `مقصد: ${label(choice.target)}؛ تأیید با Enter` : undefined,
+            destinations: choice?.id===application.application_id && <div className="move-picker" onKeyDown={e=>{if(e.key==="Escape"){setChoice(null);setAnnouncement("انتقال لغو شد.");focusCard(application.application_id)}}}>
+              <select aria-label="مرحله مقصد" value={choice.target} onChange={e=>{const target=e.target.value as ApplicationStatus;setChoice({...choice,target});setAnnouncement("مقصد "+label(target)+" انتخاب شد. برای ثبت، انتقال را تأیید کنید.")}}>
+                {allowedDestinations(application.current_status).map(t=><option key={t} value={t}>{label(t)}</option>)}
+              </select>
+              <button onClick={()=>{setChoice(null);setAnnouncement("انتقال لغو شد.");focusCard(application.application_id)}}>انصراف</button>
+            </div>,
+            moveControl:{'data-move-id':application.application_id, 'aria-label':choice?.id === application.application_id ? `مقصد: ${label(choice.target)}؛ تأیید با Enter؛ ${application.candidate_name}؛ تأیید انتقال` : `تغییر وضعیت ${application.candidate_name}؛ ${label(application.current_status)}`, 'aria-describedby':instructions,
               'aria-disabled':!canManage || statusMutation.isPending || allowedDestinations(application.current_status).length===0,
               'aria-pressed':choice?.id===application.application_id,
               onClick:()=>activate(application),onKeyDown:event=>navigate(event,application)}})}
         />
       ))}
     </div>
+
     {dossier && <CandidateDossier application={dossier} onClose={()=>{setDossier(null);requestAnimationFrame(()=>{if(dossierTrigger.current instanceof HTMLElement && dossierTrigger.current.isConnected)dossierTrigger.current.focus();else focusCard(dossier.application_id);});}} />}
     </>
   );

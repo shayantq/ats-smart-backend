@@ -62,6 +62,8 @@ async def analyze(path, remaining):
     batches = []
     received = 0
     try:
+        if child.stdout is None:
+            raise RuntimeError("missing_video_stream")
         async for line in child.stdout:
             batch = json.loads(line)
             received += len(batch.get("samples", []))

@@ -1,3 +1,6 @@
+import { Inbox } from "lucide-react";
+import { EmptyState, PdfPicker } from "../components/WorkspaceUI";
+import { useSearchParams } from "react-router-dom";
 import { useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest, ApiError } from "../services/apiClient";
@@ -135,19 +138,14 @@ const box = "source-box bg-[var(--surface)]";
 const row =
   "flex min-w-0 flex-wrap items-center justify-between gap-3 border-b border-rule py-4";
 const label = "block space-y-2 text-sm font-medium";
-const empty = (
-  <p className="rounded-xl border border-dashed border-rule p-8 text-center text-muted">
-    هنوز موردی در این بخش ثبت نشده است.
-  </p>
-);
+const empty = <EmptyState icon={Inbox} title="هنوز موردی در این بخش ثبت نشده است."/>;
 
 export default function Referrals() {
   const user = useAppSelector((s) => s.auth.user)!;
   const manager = ["Admin", "HR_Manager"].includes(user.role);
   const admin = user.role === "Admin";
-  const [tab, setTab] = useState<Tab>(
-    manager ? "manage" : user.role === "Finance" ? "rewards" : "jobs",
-  );
+  const [params,setParams]=useSearchParams();
+  const tab=(params.get("section") ?? (manager ? "manage" : user.role==="Finance"?"rewards":"jobs")) as Tab;
   const [offset, setOffset] = useState(0);
   const [job, setJob] = useState("");
   const [editing, setEditing] = useState<Policy>();
@@ -202,7 +200,7 @@ export default function Referrals() {
     },
   });
   function go(next: Tab) {
-    setTab(next);
+    setParams({section:next});
     setOffset(0);
     setFilter("");
     setMessage("");
@@ -324,16 +322,16 @@ export default function Referrals() {
       dir="rtl"
       className={
         (manager || user.role === "Interviewer" ? "" : "editorial-shell ") +
-        "mx-auto max-w-6xl space-y-6 py-6"
+        "ref-workspace mx-auto max-w-6xl space-y-6 py-6"
       }
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold">معرفی کارکنان</h1>
+          <h1 className="text-2xl font-bold">{user.role==="Finance"?"مدیریت پاداش": "معرفی کارکنان"}</h1>
           <p className="mt-1 text-sm text-muted">
             {manager
               ? "مدیریت معرفی‌ها، نسخه‌های پاداش و دسترسی سازمان"
-              : "فرصت‌های همکاری و وضعیت معرفی‌های شما"}
+              : user.role==="Finance"?"بررسی پاداش‌ها و ثبت پرداخت تأییدشده":"فرصت‌های همکاری و وضعیت معرفی‌های شما"}
           </p>
         </div>
         <button
@@ -345,7 +343,7 @@ export default function Referrals() {
         </button>
       </div>
       {employee && (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <div className="ref-counts grid grid-cols-2 gap-3 md:grid-cols-4">
           {[
             ["لینک فعال", active.length],
             ["بازدید لینک", links.reduce((n, x) => n + x.clicks, 0)],
@@ -375,7 +373,7 @@ export default function Referrals() {
           مجوز فعالی ندارید. برای دریافت دسترسی با مدیر سازمان تماس بگیرید.
         </p>
       )}
-      <nav aria-label="بخش‌های معرفی" className="flex flex-wrap gap-2">
+      <nav aria-label="بخش‌های معرفی" className="ref-nav" hidden={tabs.length<2}>
         {tabs.map((t) => (
           <button
             key={t}
@@ -553,15 +551,7 @@ export default function Referrals() {
                   dir="ltr"
                 />
               </label>
-              <label className={label}>
-                رزومهٔ اختیاری (پی‌دی‌اف تا ۳ مگابایت)
-                <input
-                  className="candidate-field"
-                  type="file"
-                  name="resume"
-                  accept="application/pdf"
-                />
-              </label>
+              <PdfPicker label="رزومهٔ اختیاری (پی‌دی‌اف تا ۳ مگابایت)" name="resume" mb={3}/>
               <label className="block">
                 <input
                   type="checkbox"

@@ -93,6 +93,7 @@ def _tile_measurement(rgb, detect, *, on_mesh=None):
     # مختصات قاب اصلی فقط برای تطبیق تشخیص های تکراری در نواحی همپوشان است.
     height, width = rgb.shape[:2]
     best = None
+    best_origin = None
     best_margin = 0
     first_box = None
     ambiguous = False
@@ -140,8 +141,9 @@ def _tile_measurement(rgb, detect, *, on_mesh=None):
             "head_pose": None,
             "gaze_proxy": None,
         }
-    if best is None:
+    if best is None or best_origin is None:
         return {"face_status": "no_face", "head_pose": None, "gaze_proxy": None}
+    side = best_origin[2]
     if on_mesh is not None:
         on_mesh(best.face_landmarks[0], side, side, best_origin)
     # زاویه ها بر مبنای دوربین مجازی همین قاب محاسبه می شوند.

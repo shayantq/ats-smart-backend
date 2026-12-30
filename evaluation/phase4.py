@@ -1,5 +1,6 @@
 """ارزیابی ساختگی فاز ۴ و دروازهٔ بازبینی مستقل؛ بدون تغییر corpus ثابت فاز ۱."""
 
+from typing import TypedDict
 import argparse
 import hashlib
 import json
@@ -84,6 +85,16 @@ def review_metrics(predictions, reviews):
     )
 
 
+class RuleReport(TypedDict):
+    version: str
+    label_status: str
+    synthetic: bool
+    cases: int
+    correct: int
+    rows: list[dict]
+    independent_review: dict
+
+
 def run(out, reviews=None):
     out.mkdir(parents=True, exist_ok=True)
     rows, template = [], []
@@ -104,7 +115,7 @@ def run(out, reviews=None):
                 evidence_checked=False,
             )
         )
-    report = dict(
+    report = RuleReport(
         version=VERSION,
         label_status="author_draft_not_independently_reviewed",
         synthetic=True,

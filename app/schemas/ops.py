@@ -51,7 +51,7 @@ class OpsEventRequest(BaseModel):
     @classmethod
     def sanitize_text(cls, value: Optional[str]) -> Optional[str]:
         """دفاع XSS مشترک پروژه — این متن‌ها مستقیم در پنل اعلان‌های فرانت‌اند نمایش داده می‌شوند."""
-        return strip_html_tags(value)
+        return strip_html_tags(value) if value is not None else None
 
 
 class OpsDeliveryResponse(BaseModel):

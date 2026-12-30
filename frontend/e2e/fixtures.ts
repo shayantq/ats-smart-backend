@@ -40,7 +40,7 @@ export const e2eData = {
 /** باز کردن داشبورد HR و انتخاب آگهی داده‌ی آزمایشی همین اجرا */
 export async function openSeededBoard(page: Page) {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "داشبورد کارشناس منابع انسانی" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "بورد کانبان" })).toBeVisible();
   await page.getByLabel("آگهی شغلی").selectOption({ label: e2eData.jobTitle });
   await expect(page.getByTestId("kanban-board")).toBeVisible();
 }

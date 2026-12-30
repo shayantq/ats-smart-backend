@@ -40,6 +40,40 @@ async def team(client, make_user, make_application):
     return h, pool, [member(a), member(b)]
 
 
+async def test_directory_scope_and_selection(client, team, make_tenant, make_user):
+    h, path, people = team
+    reviewer = auth_headers(await make_user("Interviewer"))
+
+    async def search(**kwargs):
+        return await client.post(path + "directory/", headers=h, json=kwargs)
+
+    for person in people:
+        assert (await client.post(path + "members/", headers=h, json=person)).status_code == 201
+    assert (await client.get(path, headers=h)).json()["member_count"] == 2
+    first = (await search(limit=1)).json()
+    cursor = first["next_cursor"]
+    assert cursor
+    row = first["items"][0]
+    other = (await search(cursor=cursor)).json()
+    assert len(other["items"]) == 1 and other["items"][0]["id"] != row["id"]
+    assert (await search(cursor=cursor, sort="highest")).status_code == 400
+    assert (await search(cursor=cursor, search="x")).status_code == 400
+    assert (await search(sort="highest", source="missing")).json()["items"] == []
+    assert len((await search(source="manual")).json()["items"]) == 2
+    assert (await search(minimum=80, maximum=60)).status_code == 422
+    assert (
+        await client.post(
+            path + "members/bulk/",
+            headers=h,
+            json=dict(operation="remove", candidate_ids=[row["candidate_id"]], membership_ids=[str(uuid4())]),
+        )
+    ).status_code == 409
+    _, admin = await make_tenant()
+    for headers, code in [(auth_headers(admin), 404), (reviewer, 403)]:
+        r = await client.post(path + "directory/", headers=headers, json={})
+        assert r.status_code == code
+
+
 async def test_crud_archive_and_noop(client, db_session, make_tenant):
     _, admin = await make_tenant()
     admin_id, tenant_id = admin.id, admin.tenant_id
@@ -340,3 +374,56 @@ async def test_maximum_batch_and_query_count(team, client, db_session):
     ).json()
     assert not next_page["has_next"]
     assert len({m["candidate_id"] for m in page["items"] + next_page["items"]}) == 200
+
+
+async def test_member_crm(client, db_session, make_user, make_application, make_tenant):
+    a, _, _ = await make_application(status="Applied")
+    person = member(a)
+    manager = await make_user("HR_Manager")
+    peer = await make_user("HR_Manager")
+    peer_id = str(peer.id)
+    other = auth_headers(peer)
+    h = auth_headers(manager)
+    reviewer = auth_headers(await make_user("Interviewer"))
+    _, admin = await make_tenant()
+    outsider = auth_headers(admin)
+    path = await create(client, h, "استخر آزمون پنل")
+    r = await client.post(path + "members/", headers=h, json=person)
+    key = r.json()["id"]
+    url = path + "crm/" + key + "/"
+
+    async def send(action, headers=h, **fields):
+        return await client.post(url, headers=headers, json=dict(action=action, **fields))
+
+    assert not (await client.get(url, headers=h)).json()["visible"]
+    assert (await send("create", name="پیش از رضایت")).status_code == 403
+    await db_session.execute(
+        text(
+            """UPDATE talent_pool_members SET consent_state='granted',
+    consent_granted_at=now(),consent_version='test',consent_expires_at=now()+interval '1 day' WHERE id=:key"""
+        ),
+        {"key": key},
+    )
+    await db_session.commit()
+    assert (await client.get(url, headers=reviewer)).status_code == 403
+    assert (await client.get(url, headers=outsider)).status_code == 404
+    assert (await send("create", headers=outsider, name="محرمانه")).status_code == 404
+    profile = await client.get(url, headers=h)
+    assert profile.json()["name"] == "Sara Ahmadi" and "no-store" in profile.headers["cache-control"]
+    people = await client.get(url + "colleagues/", headers=h)
+    assert peer_id in [p["id"] for p in people.json()]
+    assert (await send("create", name="اولویت")).status_code == 200
+    tag = (await client.get(url, headers=h)).json()["tags"][0]
+    assert (await send("detach", link_id=tag["link_id"])).status_code == 200
+    assert (await send("assign", tag_id=tag["id"])).status_code == 200
+    assert (await send("detach", link_id=tag["link_id"])).status_code == 409
+    assert (await send("note", content="خصوصی", is_private=True, mentions=[peer_id])).status_code == 422
+    assert (await send("note", content="خصوصی", is_private=True, mentions=[])).status_code == 200
+    assert not (await client.get(url + "notes/", headers=other)).json()["items"]
+    note = (await client.get(url + "notes/", headers=h)).json()["items"][0]
+    version = dict(id=note["id"], expected_updated_at=note["updated_at"])
+    assert (await send("delete", headers=other, **version)).status_code == 404
+    assert (await send("edit", content="مشترک", is_private=False, mentions=[peer_id], **version)).status_code == 200
+    assert (await client.get(url + "notes/", headers=other)).json()["items"][0]["mentions"] == [peer_id]
+    assert (await send("edit", content="کهنه", is_private=True, mentions=[], **version)).status_code == 409
+    assert (await send("delete", **version)).status_code == 409

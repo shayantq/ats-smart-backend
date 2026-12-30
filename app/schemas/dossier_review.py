@@ -41,7 +41,10 @@ class ReviewEventInput(BaseModel):
             if not isinstance(self.value, str) or not self.value.strip() or len(self.value) > 4000:
                 raise ValueError("review_text_required")
         if self.action == "correction" and (
-            not self.evidence_text or not self.evidence_text.strip() or len(self.value) > 1000
+            not self.evidence_text
+            or not self.evidence_text.strip()
+            or not isinstance(self.value, str)
+            or len(self.value) > 1000
         ):
             raise ValueError("correction_evidence_required")
         if self.action in {"section_review", "shortlist"} and not isinstance(self.value, bool):

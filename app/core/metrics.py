@@ -138,10 +138,10 @@ class RQQueueCollector(Collector):
                 jobs.add_metric([queue_name, "failed"], FailedJobRegistry(queue=queue).count)
                 jobs.add_metric([queue_name, "deferred"], DeferredJobRegistry(queue=queue).count)
             # یادآورهای مصاحبه که rq-scheduler برای آینده نگه داشته (app/core/interview_scheduler.py)
-            jobs.add_metric(
-                [QUEUE_NOTIFICATIONS, "scheduled"],
-                Scheduler(queue_name=QUEUE_NOTIFICATIONS, connection=connection).count(),
-            )
+            scheduled = Scheduler(queue_name=QUEUE_NOTIFICATIONS, connection=connection).count()
+            if not isinstance(scheduled, int):
+                raise TypeError("invalid_scheduler_count")
+            jobs.add_metric([QUEUE_NOTIFICATIONS, "scheduled"], scheduled)
 
             all_workers = Worker.all(connection=connection)
             workers = GaugeMetricFamily("ats_rq_workers", "تعداد Workerهای فعال RQ")

@@ -68,7 +68,7 @@ def _resolve(report, row):
         or stored["status"] != "synchronized"
         or stored.get("reason")
         or stored["origin_ns"] != str(sync.origin_ns)
-        or any(t.media.uncertainty_ns > 200_000_000 for t in sync.segments)
+        or any(t.media is None or t.media.uncertainty_ns > 200_000_000 for t in sync.segments)
     ):
         return []
     prefix = f"interviews/{report.tenant_id.hex}/{report.interview_id.hex}/{row['room_id']}/"

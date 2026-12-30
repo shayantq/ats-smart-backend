@@ -77,7 +77,7 @@ export default function SourceReport({ jobId }: { jobId?: string }) {
               {filters.pool_id && " فیلتر استخر سوابق افراد دارای عضویت یا ورودی در آن استخر را بررسی می‌کند. سهم استخر می‌تواند از هر استخر فعال سازمان باشد."}
               {jobId && " در نمای آگهی فقط افراد دارای درخواست برای همین آگهی شمارش می‌شوند."}
             </p>
-            <div className="overflow-x-auto">
+            <div role="region" aria-label="جدول عملکرد منابع جذب" tabIndex={0} className="overflow-x-auto">
               <table className="w-full whitespace-nowrap text-right text-xs">
                 <thead><tr>{["منبع", "افراد جدید", "متقاضی", "تبدیل به متقاضی", "درخواست", "استخدام",
                   "نرخ استخدام", "ارسال مستقیم", "معرفی معتبر", "عضویت‌ها", "درخواست از استخر", "استخدام از استخر"]

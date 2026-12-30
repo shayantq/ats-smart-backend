@@ -102,3 +102,15 @@ async def test_close_unknown_job_returns_404(client, make_user):
     response = await client.delete(f"/api/v1/jobs/{uuid.uuid4()}", headers=auth_headers(hr_manager))
 
     assert response.status_code == 404
+
+
+async def test_job_list_accepts_missing_legacy_skills(client, db_session, make_user):
+    hr = await make_user(role="HR_Manager")
+    job = Job(title="Legacy", tenant_id=hr.tenant_id, created_by=hr.id, status="Active")
+    db_session.add(job)
+    await db_session.flush()
+    job.skills_required = None
+    await db_session.commit()
+    response = await client.get("/api/v1/jobs/")
+    assert response.status_code == 200
+    assert next(item for item in response.json()["items"] if item["job_id"] == str(job.id))["skills_required"] == []

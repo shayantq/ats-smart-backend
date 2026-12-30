@@ -344,7 +344,8 @@ def test_available_latency_summary_matches_detailed_intervals():
         },
         turn_taking_latency={"mean_ms": 500, "variance_ms2": 0, "n_turns": 1},
     )
-    assert Result.model_validate(payload).turn_taking_latency.mean_ms == 500
+    latency = Result.model_validate(payload).turn_taking_latency
+    assert latency is not None and latency.mean_ms == 500
     payload["turn_taking_latency"]["n_turns"] = 2
     with pytest.raises(ValidationError):
         Result.model_validate(payload)
@@ -358,7 +359,7 @@ def test_aggregate_latency_and_overlap_must_match_measured_intervals():
     with pytest.raises(ValidationError):
         TurnTaking(
             status="available",
-            intervals=[{"start_sec": 1, "gap_ms": 500, "overlap": False}],
+            intervals=[Gap(start_sec=1, gap_ms=500, overlap=False)],
             mean_ms=0,
             variance_ms2=0,
             diagnostics=[],

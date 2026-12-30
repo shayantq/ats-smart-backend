@@ -13,6 +13,7 @@ async def test_private_file_requires_identity_and_exact_tenant_or_owner(client, 
     resume = a["resume"]
     resume.file_url = settings.MEDIA_BASE_URL.rstrip("/") + "/resumes/phase7-synthetic.pdf"
     path = resolve_local_media_path(resume.file_url)
+    assert path is not None
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(b"%PDF-1.4\n% synthetic privacy fixture\n")
     await db_session.commit()

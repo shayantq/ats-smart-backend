@@ -1,3 +1,4 @@
+import { Layers3 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { ApiError } from "../services/apiClient";
 import { registerCandidate } from "../services/authApi";
@@ -48,12 +49,13 @@ export default function RegisterPage({ onRegistered, onBackToLogin }: RegisterPa
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-100 dark:bg-slate-900 p-4">
+    <main className="auth-page flex min-h-screen items-center justify-center bg-slate-100 dark:bg-slate-900 p-4">
       <form
         onSubmit={handleSubmit}
         aria-labelledby="register-title"
         className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-500 bg-white dark:bg-slate-800 p-6 shadow-sm"
       >
+        <Layers3 aria-hidden="true" size={42} className="auth-mark" />
         <h1 id="register-title" className="mb-1 text-xl font-bold text-slate-800 dark:text-slate-200">
           ثبت‌نام کارجو
         </h1>

@@ -12,7 +12,7 @@ import pytest
 from app.audio_analytics import worker
 from app.audio_analytics import pilot
 from app.audio_analytics.pilot import new_recording
-from app.audio_analytics.settings import AudioSettings
+from tests.audio_settings import IsolatedAudioSettings as AudioSettings
 from app.audio_analytics.storage import Rejected
 
 
@@ -107,7 +107,7 @@ async def test_smoke_stages_fixture_in_writable_scratch(monkeypatch, tmp_path):
 
     monkeypatch.setattr(worker, "engine_process", verify_scratch)
     with pytest.raises(Rejected, match="scratch_verified"):
-        await pilot.smoke(AudioSettings(_env_file=None), source)
+        await pilot.smoke(AudioSettings(), source)
     assert sorted(p.name for p in tmp_path.iterdir()) == ["fixture.wav"]
 
 
@@ -126,7 +126,6 @@ async def test_new_automatic_worker_reads_new_events_without_processing_history(
     monkeypatch.setattr(worker, "create_async_engine", lambda *args, **kwargs: SimpleNamespace(dispose=AsyncMock()))
     monkeypatch.setattr(worker, "ObjectStore", lambda _: object())
     settings = AudioSettings(
-        _env_file=None,
         AUDIO_ANALYTICS_ENABLED=True,
         AUDIO_MODEL_PATH="fixture-model",
         DATABASE_URL="fixture-database",

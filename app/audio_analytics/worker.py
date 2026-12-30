@@ -1,6 +1,7 @@
 """Default-off, single-job Redis Streams consumer for descriptive audio analytics."""
 
 import asyncio
+import inspect
 from contextlib import suppress
 from functools import lru_cache
 import hashlib
@@ -285,6 +286,8 @@ async def process(client, engine, store, settings, message_id, event, token, los
     if event.get("event_type") != "INTERVIEW_RECORDING_READY":
         raise Rejected("unsupported_event")
     row = await await_recording_commit(engine, event)
+    if row is None:
+        raise Rejected("missing_recording")
     LOGGER.info("audio_job_started")
     bucket = settings.INTERVIEW_RECORDING_S3_BUCKET
     # The database reference, rather than a message-supplied arbitrary URL, owns the input.
@@ -479,9 +482,12 @@ async def run(settings: AudioSettings):
                     permanent = isinstance(error, (Rejected, ValidationError))
                     code = "recording_rejected" if permanent else "processing_failed"
                     if permanent or count >= settings.AUDIO_MAX_ATTEMPTS:
-                        await client.eval(
+                        pending = client.eval(
                             FAIL, 3, LEASE, "audio-analytics-failed", STREAM, token, GROUP, message_id, code
                         )
+                        if not inspect.isawaitable(pending):
+                            raise TypeError("async_redis_required")
+                        await pending
                     LOGGER.warning("audio_attempt_failed permanent=%d attempt=%d", permanent, count)
             finally:
                 heartbeat.cancel()
@@ -489,7 +495,10 @@ async def run(settings: AudioSettings):
                     await asyncio.gather(heartbeat, return_exceptions=True)
                 finally:
                     with suppress(Exception):
-                        await client.eval(RELEASE, 1, LEASE, token)
+                        pending = client.eval(RELEASE, 1, LEASE, token)
+                        if not inspect.isawaitable(pending):
+                            raise TypeError("async_redis_required")
+                        await pending
     finally:
         await client.aclose()
         await engine.dispose()

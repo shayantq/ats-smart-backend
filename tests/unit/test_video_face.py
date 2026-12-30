@@ -29,7 +29,7 @@ def test_invalid_pose(matrix):
 
 
 def eye_mesh(dx=0, dy=0, angle=0):
-    mesh = [None] * 478
+    mesh: list[SimpleNamespace | None] = [None] * 478
     rotation = cv2.getRotationMatrix2D((0, 0), angle, 1)[:, :2]
     for indices, center in [((33, 133, 159, 145, 468), 100), ((362, 263, 386, 374, 473), 300)]:
         for i, point in zip(indices, [(-40, 0), (40, 0), (0, -10), (0, 10), (dx, dy)]):

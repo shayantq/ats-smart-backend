@@ -137,6 +137,8 @@ async def apply_members(
     else:
         if len(source) != len(ids):
             raise HTTPException(404, "یک یا چند عضویت پیدا نشد.")
+        if change.membership_ids is not None and sorted(change.membership_ids) != sorted(m.id for m in source):
+            raise HTTPException(409, "عضویت‌ها تغییر کرده‌اند. فهرست را دوباره بررسی کنید.")
         additions = (
             [
                 MemberAdd(

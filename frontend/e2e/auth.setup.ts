@@ -13,8 +13,8 @@ test("کارشناس HR از طریق فرم ورود وارد می‌شود و 
   await page.getByLabel("رمز عبور").fill(e2eData.password);
   await page.getByRole("button", { name: "ورود" }).click();
 
-  await expect(page.getByRole("heading", { name: "داشبورد کارشناس منابع انسانی" })).toBeVisible();
-  await expect(page.getByRole("tab", { name: "بورد کانبان" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("heading", { name: "بورد کانبان" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "بورد کانبان" })).toHaveAttribute("aria-current", "page");
   await page.getByLabel("آگهی شغلی").selectOption({ label: e2eData.jobTitle });
   await expect(page.getByTestId("kanban-board")).toBeVisible();
 

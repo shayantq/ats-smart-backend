@@ -4,6 +4,7 @@ from collections import defaultdict
 from bisect import bisect_right
 from dataclasses import dataclass
 import json
+from typing import TypedDict
 
 from .sources import MODULES, Sources, clean, ms, number, read_audio, read_video
 
@@ -166,10 +167,33 @@ def _overlap(a, v, pauses, start, end):
     return None
 
 
+class Window(TypedDict):
+    start_ms: int
+    end_ms: int
+    segments: list[dict]
+    concurrent_events: list[dict]
+
+
+class Quality(TypedDict):
+    audio: float | None
+    video: float | None
+    source_video: float | None
+    overall: float | None
+
+
+class FusionResult(TypedDict):
+    analysis_version: str
+    timeline: list[Window]
+    evidence: list[dict]
+    quality_confidence: Quality
+    module_quality: dict
+
+
 def _align(records, edges, out, config):
     active = defaultdict(set)
     totals = defaultdict(float)
-    timeline = []
+    timeline: list[Window] = []
+    window: Window | None = None
     times = sorted(edges)
     for start, end in zip(times, times[1:]):
         for kind, i, enter in edges[start]:
@@ -179,10 +203,13 @@ def _align(records, edges, out, config):
             else:
                 ids.remove(i)
         if start % config.window_ms == 0:
-            window = dict(
+            window = Window(
                 start_ms=start, end_ms=min(times[-1], start + config.window_ms), segments=[], concurrent_events=[]
             )
             timeline.append(window)
+
+        if window is None:
+            raise ValueError("missing_initial_window")
 
         def one(kind):
             ids = active[kind]
@@ -207,6 +234,7 @@ def _align(records, edges, out, config):
             i
             for i in active["pause"]
             if audio_ok
+            and a is not None
             and records[i]["supported"]
             and records[i]["source"]["track_index"] == a["source"]["track_index"]
         )
@@ -251,7 +279,7 @@ def fuse(
     return _finish(out, duration_ms, config)
 
 
-def _finish(out, duration_ms, config):
+def _finish(out, duration_ms, config) -> FusionResult:
     if type(duration_ms) is not int or not 0 < duration_ms <= 86400000 or duration_ms / config.window_ms > 500000:
         raise ValueError("invalid_duration_or_window_count")
     records, edges = _index(out, duration_ms, config.window_ms)
@@ -272,7 +300,7 @@ def _finish(out, duration_ms, config):
         return round(totals[key] / duration_ms, 4)
 
     joint = min(score("both"), cap if cap is not None else 100)
-    quality = dict(
+    quality: Quality = Quality(
         audio=score("audio") if "audio" in available else None,
         video=score("video") if "video" in available else None,
         source_video=cap,
@@ -287,7 +315,7 @@ def _finish(out, duration_ms, config):
         window_ms=config.window_ms,
         video_fps=config.video_fps,
     )
-    return dict(
+    return FusionResult(
         analysis_version=VERSION,
         timeline=timeline,
         evidence=records,

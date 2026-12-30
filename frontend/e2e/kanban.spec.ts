@@ -21,6 +21,7 @@ test("بورد کانبان: همه‌ی ستون‌ها به ترتیب و هر
   await expect(cardInColumn(page, "Offer", "Nima E2E")).toContainText("64%");
 
   // سربرگ: کاربر لاگین‌شده و دکمه‌ی خروج سر جایشان
+  await page.getByLabel(/حساب کاربری/).click();
   await expect(page.getByRole("banner")).toContainText(e2eData.hrEmail);
   await expect(page.getByRole("button", { name: "خروج" })).toBeVisible();
 });
@@ -64,6 +65,7 @@ test("درگ و دراپ غیرمجاز: پرش از غربالگری به مص�
 test("خروج: کاربر به صفحه‌ی ورود برمی‌گردد", async ({ page }) => {
   await openSeededBoard(page);
 
+  await page.getByLabel(/حساب کاربری/).click();
   await page.getByRole("button", { name: "خروج" }).click();
 
   await expect(page.getByRole("button", { name: "ورود" })).toBeVisible();

@@ -190,7 +190,10 @@ async def run_model_pipeline(
 ) -> ModelResult:
     """واسط ذخیرهٔ مرحله‌ای پیش از شبکه اجرا می‌شود؛ اعتبار نسخهٔ فایل با فراخواننده است."""
     started = time.perf_counter()
-    metrics = {"reused_extraction": saved_text is not None, "reused_parsing": saved_parsed is not None}
+    metrics: dict[str, int | float | str | None] = {
+        "reused_extraction": saved_text is not None,
+        "reused_parsing": saved_parsed is not None,
+    }
     stage = time.perf_counter()
     raw_text = (
         saved_text
@@ -201,6 +204,8 @@ async def run_model_pipeline(
     if isinstance(raw_text, dict):
         layout = {k: v for k, v in raw_text.items() if k != "raw_text"}
         raw_text = raw_text["raw_text"]
+    if not isinstance(raw_text, str):
+        raise ValueError("invalid_resume_text")
     metrics["extraction_ms"] = (time.perf_counter() - stage) * 1000
     if persist:
         await persist(raw_text, {"_extraction": layout} if layout else None, "parsing", dict(metrics))
@@ -333,6 +338,7 @@ async def run_model_pipeline(
             )
             return ModelResult(raw_text, parsed, analysis, metrics)
 
+    request: AnalyzeRequest | None = None
     model_text = raw_text
     incomplete_model_input = mode != "raw" and (layout or {}).get("status") == "partial"
     if mode != "raw":
@@ -382,7 +388,7 @@ async def run_model_pipeline(
         if persist:
             await persist(raw_text, parsed, "inference", dict(metrics))
         raise InferenceError("input_exceeds_model_budget", 422)
-    if mode != "raw":
+    if request is None:
         request = AnalyzeRequest(resume_text=model_text, job=job)
     stage = time.perf_counter()
     # Worker فعلی برای هر job یک loop می‌سازد؛ pool متعلق به همان loop است و پایان job بسته می‌شود.

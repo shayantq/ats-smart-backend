@@ -38,18 +38,18 @@ export async function pools(all = false) {
   return items;
 }
 
-export function importJob(path: string, method = "GET", body?: BodyInit) {
-  return apiRequest<ImportJob>(base + path, { method, body, allowImportConflict: true });
+export function importJob(path: string, method = "GET", body?: BodyInit, signal?:AbortSignal, uploadProgress?:(percent:number)=>void) {
+  return apiRequest<ImportJob>(base + path, { method, body, signal, uploadProgress, allowImportConflict: true });
 }
 
-export function submit(pool: string, kind: string, input: File | string | null) {
+export function submit(pool: string, kind: string, input: File | string | null, signal?:AbortSignal, uploadProgress?:(percent:number)=>void) {
   if (kind === "api") return importJob("from-api/?pool_id=" + pool, "POST");
   if (kind === "pdf" && input instanceof File) {
     if (input.size > 5 * 1024 * 1024) throw Error("حجم فایل باید حداکثر پنج مگابایت باشد.");
     const form = new FormData();
     form.set("file", input);
     form.set("pool_id", pool);
-    return importJob("", "POST", form);
+    return importJob("", "POST", form,signal,uploadProgress);
   }
   if (kind === "json" && typeof input === "string") {
     try {

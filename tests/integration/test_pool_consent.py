@@ -208,6 +208,14 @@ async def test_claim_queue_mail(case, monkeypatch):
     assert await sql(case, "SELECT lease IS NULL AND due_at>now() FROM pool_consent_work")
     await sql(case, "UPDATE pool_consent_work SET due_at=now()")
     monkeypatch.setitem(queue._task_queues, queue.QUEUE_NOTIFICATIONS, live)
+    monkeypatch.setattr(consent, "CONSENT_HIGH_WATER", 1)
+    sentinel = live.enqueue(len, [])
+    try:
+        assert await consent.dispatch_consents(factory) == 0
+        assert await sql(case, "SELECT lease IS NULL AND due_at<=now() FROM pool_consent_work")
+    finally:
+        sentinel.delete()
+    assert live.count == 0
     assert sum(await asyncio.gather(consent.dispatch_consents(factory), consent.dispatch_consents(factory))) == 1
     lease = await sql(case, "SELECT lease FROM pool_consent_work")
     await consent.process(factory, uuid4(), args["m"], lease)

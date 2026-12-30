@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useMemo, useState, useSyncExternalStore } from "react";
 import { useInterviewAnalyticsEvents } from "../../hooks/useInterviewAnalyticsEvents";
 import { getToken, sessionClaims, subscribeToken } from "../../services/tokenStorage";
 import { fetchInterviewAnalytics } from "../../services/interviewsApi";
@@ -7,9 +7,10 @@ import type { AuthUser } from "../../store/slices/authSlice";
 import type { AnalyticsTag, InterviewAnalyticsReport } from "../../types/interview";
 import InterviewAnalyticsTags from "./InterviewAnalyticsTags";
 import InterviewReportMetrics from "./InterviewReportMetrics";
-import InterviewTimeline from "./InterviewTimeline";
 import { destination, mapTime, verifiedParts } from "./interviewPlayback";
 import InterviewVideoPlayer from "./InterviewVideoPlayer";
+
+const InterviewTimeline = lazy(() => import("./InterviewTimeline"));
 
 export type AnalyticsViewer = Pick<AuthUser, "id" | "role" | "tenant_id">;
 type Props = { interviewId: string; interviewerId: string; viewer: AnalyticsViewer };
@@ -88,8 +89,10 @@ function ReportContent({ report }: { report: InterviewAnalyticsReport }) {
         playbackVerified={!!part} seek={request?.seek}
         onTimeChange={ms => setCurrentTimeMs(ms === null || !part ? null : mapTime(part, ms, "playback"))} />
       {message && <p role="status">{message}</p>}
-      <InterviewTimeline timeline={timeline} evidence={report.evidence} tags={tags} selection={selection}
-        playbackVerified={!!part} currentTimeMs={part ? currentTimeMs : analysisMs} onSeek={navigate} />
+      <Suspense fallback={<p role="status">در حال آماده‌سازی خط زمانی مصاحبه…</p>}>
+        <InterviewTimeline timeline={timeline} evidence={report.evidence} tags={tags} selection={selection}
+          playbackVerified={!!part} currentTimeMs={part ? currentTimeMs : analysisMs} onSeek={navigate} />
+      </Suspense>
       <InterviewAnalyticsTags report={report} selection={selection} playback={playback} onSelect={tag => {
         if (part && tag && tags.includes(tag)) navigate(tag.start_ms, tag);
         else { setSelection(tag); setMessage(""); }

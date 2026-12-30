@@ -13,7 +13,7 @@ async function main() {
     if (r.status() >= 400 && r.status() !== 409) console.log(r.status(), new URL(r.url()).pathname);
   });
   const button = name => page.getByRole("button", { name, exact: true });
-  const tab = name => page.getByRole("tab", { name, exact: true }).click();
+  const tab = name => page.getByRole("link", { name, exact: true }).click();
   try {
     await page.goto("http://localhost:5173/");
     await page.locator("#login-email").fill(process.env.E2E_HR_EMAIL);
@@ -30,10 +30,18 @@ async function main() {
     await page.getByLabel("روش ورود").selectOption("json");
     await page.locator("textarea").fill(JSON.stringify({ email: "jane@example.org", skills: ["Java"] }));
     await button("ثبت پروفایل").click();
-    await page.getByRole("radio").first().check();
+    const comparison=page.getByRole("dialog",{name:"مقایسه و ادغام پروفایل‌ها"});
+    await expect(comparison).toBeVisible();
+    await expect(comparison.getByRole("radio").first()).toBeChecked();
+    await page.keyboard.press("Escape");
+    await expect(button("مقایسه و ادغام")).toBeFocused();
+    await button("مقایسه و ادغام").click();
     await page.getByLabel("مهارت‌ها", {exact:true}).selectOption("union");
     await expect(button("تأیید و ادغام")).toBeDisabled();
-    await page.getByRole("checkbox").check();
+    await button("دیدن نتیجه").click();
+    await expect(comparison.getByRole("region",{name:"پیش‌نمایش نتیجه"})).toBeFocused();
+    await expect(comparison.getByText(/ترکیب بدون تکرار/)).toBeVisible();
+    await comparison.getByRole("checkbox").check();
     await button("تأیید و ادغام").click();
     await expect(page.getByRole("status").filter({hasText:"ادغام شد"})).toBeVisible();
     console.log("JSON + merge OK");
@@ -48,6 +56,7 @@ async function main() {
     await page.setViewportSize({width:390,height:844});
     await page.evaluate(() => document.documentElement.classList.add("dark"));
     for (const name of ["داشبورد تحلیلی","جذب استعداد"]) {
+      if (!await page.getByRole("link",{name,exact:true}).isVisible()) await button("باز کردن منو").click();
       await tab(name);
       await page.waitForLoadState("networkidle");
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);

@@ -40,7 +40,7 @@ async function run() {
   try {
     stage = "admin login";
     const admin = await login("admin@example.org", 1400);
-    await admin.getByRole("tab", { name: "معرفی کارکنان" }).click();
+    await admin.getByRole("link", { name: "معرفی کارکنان" }).click();
     stage = "policy";
     await press(admin, "سیاست پاداش");
     await admin.fill("[name=amount]", "1200000");
@@ -214,8 +214,16 @@ async function run() {
       )
         throw Error("aggregate mismatch");
     });
+    stage = "theme";
+    async function changeTheme(p, theme) {
+      const account = p.locator('summary[aria-label^="حساب کاربری"]');
+      await account.click();
+      await p.getByLabel("حالت نمایش").selectOption(theme);
+      await p.keyboard.press("Escape");
+      await p.getByLabel("حالت نمایش").waitFor({ state: "hidden" });
+    }
     for (const p of [finance, employee]) {
-      await p.getByLabel("حالت نمایش").first().selectOption("dark");
+      await changeTheme(p, "dark");
       await p.waitForFunction(() =>
         document.documentElement.classList.contains("dark"),
       );
@@ -231,7 +239,7 @@ async function run() {
     await employee
       .getByRole("region", { name: "جدول رتبه‌بندی معرفی" })
       .focus();
-    await employee.getByLabel("حالت نمایش").first().selectOption("light");
+    await changeTheme(employee, "light");
     stage = "revoke";
     await press(employee, "لینک‌های من");
     employee.once("dialog", (dialog) => dialog.accept());

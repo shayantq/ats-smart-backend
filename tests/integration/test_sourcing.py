@@ -65,6 +65,11 @@ async def test_ingest(team, client, db_session):
     status = await client.get(location, headers=team.h)
     assert status.json()["state"] == "completed" and status.json()["consent_state"] == "pending"
     assert status.json()["source"] == "linkedin" and "example.org" not in status.text
+    drawer = team.path + "crm/" + status.json()["sourced_candidate_id"] + "/"
+    preview = await client.get(drawer, headers=team.h)
+    assert preview.status_code == 200 and preview.json()["external"] and not preview.json()["visible"]
+    assert "example.org" not in preview.text and "profile" not in preview.json()
+    assert (await client.get(drawer + "notes/", headers=team.h)).status_code == 404
     assert (await send()).json()["job_id"] == job
     items = (await client.get(team.path + "sourced/", headers=team.h)).json()["items"]
     assert len(items) == 1 and items[0]["job_id"] == job

@@ -5,6 +5,7 @@ import re
 import unicodedata
 from collections import Counter
 from datetime import date
+from typing import NotRequired, TypedDict
 from urllib.parse import urlparse
 
 from app.core.resume_dates import (
@@ -65,10 +66,42 @@ def evidence(text, layout=None):
     return matches or ([dict(text=text)] if text.strip() else [])
 
 
-def fact(value, source="", layout=None, status="extracted", reason=None):
+class Fact(TypedDict):
+    value: str | None
+    status: str
+    evidence: list[dict]
+    reason: str | None
+
+
+class ActivityValues(TypedDict):
+    job_title: str
+    company: str | None
+    duration: str | None
+    location: NotRequired[str]
+    audience: NotRequired[str]
+    date: NotRequired[str]
+    client: NotRequired[str]
+    engagement_type: NotRequired[str]
+
+
+class PendingActivity(TypedDict):
+    kind: str
+    values: ActivityValues
+    lines: list[str]
+    claims: list[Fact]
+
+
+class Qualification(TypedDict):
+    fields: dict[str, Fact]
+    source: str
+    verification: str
+    expiry_status: NotRequired[str]
+
+
+def fact(value, source="", layout=None, status="extracted", reason=None) -> Fact:
     refs = evidence(source, layout)
     precise = [ref for ref in refs if value and normalize(value) in normalize(ref["text"])]
-    return dict(value=value, status=status if value is not None else "missing", evidence=precise or refs, reason=reason)
+    return Fact(value=value, status=status if value is not None else "missing", evidence=precise or refs, reason=reason)
 
 
 def section_rows(text, layout=None):
@@ -199,7 +232,7 @@ def activities(text, layout=None, reference=None):
     for section, rows in section_rows(text, layout).items():
         if section not in {"experience", "internships", "freelance", "volunteering", "projects", "teaching"}:
             continue
-        pending = None
+        pending: PendingActivity | None = None
         pre_company = None
         project_break = False
         visual_size = title_size(rows)
@@ -209,8 +242,8 @@ def activities(text, layout=None, reference=None):
             nonlocal pending
             if not pending:
                 return
-            src = "\n".join(pending.pop("lines"))
-            values = pending.pop("values")
+            src = "\n".join(pending["lines"])
+            values = pending["values"]
             duration = values.get("duration")
             dates = date_range(duration, reference)
             fields = {
@@ -219,14 +252,13 @@ def activities(text, layout=None, reference=None):
             }
             if pending["kind"] == "project":
                 fields["project_name"] = fields.pop("job_title")
-            if pending["kind"] == "teaching" and values.get("audience"):
-                fields["audience"] = fact(values["audience"], src, layout)
-            if values.get("date") and not duration:
-                fields["date"] = fact(values["date"], values["date"], layout)
+            if pending["kind"] == "teaching" and (audience_value := values.get("audience")):
+                fields["audience"] = fact(audience_value, src, layout)
+            if (date_value := values.get("date")) and not duration:
+                fields["date"] = fact(date_value, date_value, layout)
             if duration and dates["status"] != "valid":
-                fields["duration"].update(
-                    status="invalid" if dates["status"] == "invalid" else "ambiguous", reason=dates["error_code"]
-                )
+                fields["duration"]["status"] = "invalid" if dates["status"] == "invalid" else "ambiguous"
+                fields["duration"]["reason"] = dates["error_code"]
             key = (
                 pending["kind"],
                 normalize(values.get("job_title") or ""),
@@ -261,6 +293,7 @@ def activities(text, layout=None, reference=None):
                 continue
             match = find_date(line)
             is_title = title_line(line) and not re.match(r"^(?:شرکت|سازمان)\s+", line)
+            candidate = line
             if section == "teaching":
                 candidate = normalize(line)
                 while candidate and (candidate[0] in "•●▪*- " or unicodedata.category(candidate[0]) in {"Co", "Cf"}):
@@ -346,9 +379,9 @@ def activities(text, layout=None, reference=None):
                 )
                 if section == "teaching":
                     kind = "teaching"
-                pending = dict(
+                pending = PendingActivity(
                     kind=kind,
-                    values=dict(
+                    values=ActivityValues(
                         job_title=role,
                         company=company if kind != "project" else None,
                         duration=match.group() if match else None,
@@ -441,7 +474,8 @@ def identity(text, layout):
     names = list(dict.fromkeys(names))
     name = fact(names[0], names[0], layout) if len(names) == 1 else fact(None, "\n".join(names), layout)
     if len(names) > 1:
-        name.update(status="ambiguous", reason="multiple_name_candidates")
+        name["status"] = "ambiguous"
+        name["reason"] = "multiple_name_candidates"
     contacts = []
     for found in EMAIL.finditer(text):
         address = found.group()
@@ -538,11 +572,11 @@ def qualifications(text, kind, layout, reference=None):
                 dict(fields={"language": fact(pending_language, pending_language, layout), "level": fact(None)})
             )
         return result
-    current = None
+    current: Qualification | None = None
     visual_size = title_size(rows)
     for line, block in rows:
         if current and normalize(line) in {"certification", "certificate", "گواهی نامه"}:
-            previous = current["fields"]["title"]["value"]
+            previous = current["fields"]["title"]["value"] or ""
             current["fields"]["title"] = fact(previous + " " + line, previous + "\n" + line, layout)
             continue
         expiry = re.match(r"^(?:expiry|expires|valid until|انقضا|اعتبار تا)\s*:?\s*(.+)$", line, re.I)
@@ -551,6 +585,8 @@ def qualifications(text, kind, layout, reference=None):
 
             current["fields"]["expiry"] = fact(expiry[1], line, layout)
             try:
+                if reference is None:
+                    raise ValueError("missing_reference")
                 low, high, precision, year = endpoint(expiry[1], reference)
                 current["expiry_status"] = (
                     "expired_claim" if high < reference else "not_expired_claim" if low > reference else "uncertain"
@@ -569,7 +605,7 @@ def qualifications(text, kind, layout, reference=None):
             if current is None and not starts:
                 continue
         if current is None or starts:
-            current = dict(
+            current = Qualification(
                 fields={"title": fact(line, line, layout), "institution": fact(None), "date": fact(None)},
                 source="resume_text",
                 verification="not_independently_verified",

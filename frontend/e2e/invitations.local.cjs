@@ -17,7 +17,7 @@ async function main() {
     };
     await page.goto("http://localhost:5173/");
     await login("hr@example.org");
-    await page.getByRole("tab",{name:"استعدادهای پیشنهادی"}).click();
+    await page.getByRole("link",{name:"استعدادهای پیشنهادی"}).click();
     await button("دعوت به همکاری").first().click();
     await button("تأیید ارسال دعوت").click();
     await expect(page.getByText("دعوت در صف ارسال قرار گرفت.")).toBeVisible();
@@ -34,6 +34,7 @@ async function main() {
       return false;
     },{timeout:45000}).toBe(true);
     console.log("mail received");
+    await page.getByLabel(/حساب کاربری/).click();
     await button("خروج").click();
     await page.goto("http://localhost:5173/?review=1#job-invite="+token);
     await page.setViewportSize({width:390,height:844});

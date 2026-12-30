@@ -1,3 +1,5 @@
+import { EmptyState } from "../WorkspaceUI";
+import { CalendarDays } from "lucide-react";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { fetchInterviewPage, type FetchInterviewsParams } from "../../services/interviewsApi";
@@ -30,7 +32,7 @@ export default function InterviewList({ filters, emptyMessage, canViewAudio }: {
         <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-2">
           {data.items.map(interview => <InterviewRow key={interview.interview_id} viewer={viewer} interview={interview} canViewAudio={canViewAudio} />)}
         </div>
-      ) : <p className="rounded border border-dashed border-rule p-5 text-sm text-muted">{emptyMessage}</p>}
+      ) : <EmptyState icon={CalendarDays} title={emptyMessage}><button className="ui-button" onClick={()=>void refetch()}>بررسی دوباره</button></EmptyState>}
       {(data.has_previous || data.has_next) && (
         <nav className="mt-3 flex flex-wrap gap-2" aria-label="صفحه‌بندی مصاحبه‌ها">
           {data.has_previous && data.previous_cursor && (

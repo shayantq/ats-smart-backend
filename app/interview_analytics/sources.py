@@ -2,12 +2,13 @@
 
 from dataclasses import dataclass, field
 import math
+from typing import TypeGuard
 
 MODULES = ("head_pose", "gaze_proxy", "upper_body", "facial_movement")
 
 
-def number(x):
-    return type(x) in (float, int) and abs(x) < 1e100 and math.isfinite(x)
+def number(x: object) -> TypeGuard[float]:
+    return (type(x) is float or type(x) is int) and abs(x) < 1e100 and math.isfinite(x)
 
 
 def ms(x, scale=1):

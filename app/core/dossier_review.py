@@ -1,5 +1,6 @@
 """بازپخش وقایع بدون دست‌کاری دادهٔ اصلی؛ اصلاح روی منبع نامنطبق اعمال نمی‌شود."""
 
+from typing import TypedDict
 import copy
 import hashlib
 import json
@@ -27,6 +28,15 @@ def target_fact(parsed, target):
     if record is None:
         return None, None
     return record["fields"].get(key), digest(record["fields"])
+
+
+class ReviewState(TypedDict):
+    effective_parsed: dict
+    corrections: list[dict]
+    sections: dict
+    notes: list
+    feedback: list
+    shortlisted: bool
 
 
 def replay(parsed, events):
@@ -66,7 +76,7 @@ def replay(parsed, events):
         )
         correction = dict(event, applicable=applicable, revoked=event["action"] == "revoke", original=original)
         corrections.append(correction)
-        if not applicable or event["action"] == "revoke":
+        if original is None or not applicable or event["action"] == "revoke":
             continue
         replacement = dict(
             original,
@@ -97,7 +107,7 @@ def replay(parsed, events):
             effective["_evidence_analysis"]["coverage"] = dict(
                 lower=None, upper=None, denominator=0, calibrated=False, suppressed_reason="human_review_changed_source"
             )
-    return dict(
+    return ReviewState(
         effective_parsed=effective,
         corrections=corrections,
         sections=sections,

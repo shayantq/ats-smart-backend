@@ -24,7 +24,7 @@ def range_server():
             self.end_headers()
             self.wfile.write(payload[start : end + 1])
 
-        def log_message(self, *args):
+        def log_message(self, format, *args):
             pass
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)

@@ -1,6 +1,7 @@
 """هماهنگ‌کننده مستقل ضبط ترک کارجو و انتشار رویداد فایل‌های تأییدشده."""
 
 import asyncio
+import inspect
 import logging
 
 from livekit import api
@@ -187,7 +188,7 @@ async def reconcile(interview_id):
                 return
             tracks = media["tracks"]
         else:
-            if consent and not interview.room_ended_at:
+            if storage is not None and not interview.room_ended_at:
                 await storage.check_bucket()
                 for participant in participants or []:
                     if participant.identity != identity:
@@ -255,7 +256,7 @@ async def reconcile(interview_id):
                         await provider.stop_egress(info.egress_id)
                         track["status"] = "ending"
                 elif info.status == api.EgressStatus.EGRESS_COMPLETE:
-                    if not consent:
+                    if not consent or storage is None:
                         track["status"] = "cancelled"
                         continue
                     if len(info.file_results) != 1:
@@ -274,7 +275,7 @@ async def reconcile(interview_id):
                     track["status"] = "failed"
         if interview.room_ended_at:
             await provider.delete_room(interview.room_id)
-            if not consent:
+            if not consent or storage is None:
                 if not any(t["status"] in {"recording", "ending", "uncertain", "starting"} for t in tracks.values()):
                     interview.media_status = "ended"
             elif verified_tracks(tracks):
@@ -288,7 +289,7 @@ async def reconcile(interview_id):
                 if interview.recording_published_at is None:
                     redis = get_redis_client()
                     event_id = f"interview-recording:{interview.tenant_id}:{interview.id}:{interview.room_id}"
-                    await redis.eval(
+                    pending = redis.eval(
                         PUBLISH,
                         2,
                         f"{event_id}:published",
@@ -298,6 +299,9 @@ async def reconcile(interview_id):
                         str(interview.id),
                         interview.recording_url,
                     )
+                    if not inspect.isawaitable(pending):
+                        raise TypeError("async_redis_required")
+                    await pending
                     interview.recording_published_at = utc_now()
                 interview.media_status = "recorded"
             elif not any(t["status"] in {"recording", "ending", "starting", "uncertain"} for t in tracks.values()):

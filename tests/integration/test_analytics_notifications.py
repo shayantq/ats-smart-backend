@@ -92,7 +92,8 @@ async def test_commit_and_duplicate(case, monkeypatch):
 
     async def publish(channel, data):
         async with n.AsyncSessionLocal() as db:
-            assert (await db.get(InterviewAnalytics, case.row.id)).status == "completed"
+            stored = await db.get(InterviewAnalytics, case.row.id)
+            assert stored is not None and stored.status == "completed"
         assert channel == n.channel(case.row.tenant_id)
         assert set(json.loads(data)) == {
             "version",
@@ -107,11 +108,12 @@ async def test_commit_and_duplicate(case, monkeypatch):
     sender = AsyncMock(side_effect=publish)
     monkeypatch.setattr(case.redis, "publish", sender)
     ready = await n.finalize_report(*case.args)
+    assert ready is not None
     assert ready.event_type == "INTERVIEW_ANALYTICS_READY"
     assert await n.finalize_report(*case.args) is None
     sender.assert_awaited_once()
     assert observed == [n.channel(case.row.tenant_id)]
-    assert sender.await_args.args[1] == ready.model_dump_json()
+    assert sender.await_args is not None and sender.await_args.args[1] == ready.model_dump_json()
 
 
 async def test_rollback(case, monkeypatch):
@@ -128,6 +130,7 @@ async def test_rollback(case, monkeypatch):
 async def test_replay_after_failure(case, monkeypatch, make_tenant):
     monkeypatch.setattr(case.redis, "publish", AsyncMock(side_effect=ConnectionError()))
     ready = await n.finalize_report(*case.args)
+    assert ready is not None
     seen = []
     assert await receive(case.hr, seen) == [ready.model_dump(mode="json")]
     assert await receive(case.hr, seen, ready) == []
@@ -138,13 +141,18 @@ async def test_replay_after_failure(case, monkeypatch, make_tenant):
 
 async def test_withdrawal(case, db_session):
     ready = await n.finalize_report(*case.args)
+    assert ready is not None
     case.row.consent_withdrawn_at = datetime.now(timezone.utc)
     await db_session.commit()
     assert await receive(case.hr, hint=ready) == []
 
 
 def ws(data):
-    return SimpleNamespace(
+    from fastapi import WebSocket
+    from unittest.mock import Mock
+
+    return Mock(
+        spec=WebSocket,
         headers={"origin": settings.FRONTEND_ORIGIN.rstrip("/")},
         query_params={},
         receive_text=AsyncMock(return_value=json.dumps(data)),
@@ -196,6 +204,7 @@ async def test_live_socket(case):
             await asyncio.sleep(0.02)
         assert await case.redis.pubsub_channels()
         ready = await n.finalize_report(*case.args)
+        assert ready is not None
         await asyncio.wait_for(sent.wait(), 4)
         socket.send_json.assert_awaited_once_with(ready.model_dump(mode="json"))
     finally:
@@ -281,6 +290,7 @@ async def test_status_socket_filters_invalid_messages_and_disconnects(case):
         await asyncio.wait_for(connected.wait(), 3)
         await case.redis.publish(n.channel(case.row.tenant_id), "invalid")
         ready = await n.finalize_report(*case.args)
+        assert ready is not None
         await asyncio.wait_for(task, 4)
         assert socket.send_json.await_count == 2
         assert socket.send_json.await_args.args[0] == ready.model_dump(mode="json")

@@ -16,6 +16,18 @@ test("مقصدها با ماشین وضعیت خطی و حالت نهایی من
   for(let i=0;i<7;i++)expect(allowedDestinations(STATUS_COLUMNS[i].value)).toEqual([STATUS_COLUMNS[i+1].value,"Rejected"]);
   expect(allowedDestinations("Hired")).toEqual([]);expect(allowedDestinations("Rejected")).toEqual([]);
 });
+
+test("مقصد لمسی فقط شامل مراحل مجاز است و انصراف چیزی ثبت نمی‌کند",async()=>{
+  setup();
+  const trigger=await screen.findByRole("button",{name:/تغییر وضعیت مریم/});
+  await userEvent.click(trigger);
+  const picker=screen.getByRole("combobox",{name:"مرحله مقصد"});
+  expect(within(picker).getAllByRole("option").map(o=>o.getAttribute("value"))).toEqual(allowedDestinations(item.current_status));
+  await userEvent.selectOptions(picker,"Rejected");
+  await userEvent.click(screen.getByRole("button",{name:"انصراف"}));
+  expect(api.updateApplicationStatus).not.toHaveBeenCalled();
+  expect(screen.queryByRole("combobox",{name:"مرحله مقصد"})).not.toBeInTheDocument();
+});
 test("انتخاب مقصد و Escape بدون درخواست سرور لغو می‌شود",async()=>{
   setup();const control=await screen.findByRole("button",{name:/تغییر وضعیت مریم/});control.focus();
   await userEvent.keyboard(" {ArrowLeft}{Escape}");

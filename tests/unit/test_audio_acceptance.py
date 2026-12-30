@@ -361,7 +361,7 @@ def test_api_sampler_reads_no_response_body_or_credentials_into_report(monkeypat
             self.end_headers()
             self.wfile.write(b"synthetic_private_response")
 
-        def log_message(self, *args):
+        def log_message(self, format, *args):
             pass
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -519,7 +519,7 @@ def test_benchmark_cli_returns_failure_when_180_second_target_is_missed(monkeypa
 
 def test_cpu_profile_remains_bounded_even_with_obsolete_benchmark_flag(monkeypatch):
     from app.audio_analytics.engine import cpu_threads
-    from app.audio_analytics.settings import AudioSettings
+    from tests.audio_settings import IsolatedAudioSettings as AudioSettings
 
     monkeypatch.setattr("app.audio_analytics.engine.os.cpu_count", lambda: 12)
     with pytest.raises(ValueError):
@@ -528,4 +528,4 @@ def test_cpu_profile_remains_bounded_even_with_obsolete_benchmark_flag(monkeypat
     with pytest.raises(ValueError):
         cpu_threads({"threads": 12})
     with pytest.raises(ValidationError):
-        AudioSettings(_env_file=None, AUDIO_THREADS=12)
+        AudioSettings(AUDIO_THREADS=12)

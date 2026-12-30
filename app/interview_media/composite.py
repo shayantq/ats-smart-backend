@@ -123,6 +123,7 @@ def inspect_file(path, audio, pair):
     if not 0 < duration <= 7200 * 10**9:
         raise ValueError("invalid_composite_duration")
     first = 0
+    vc = None
     if pair[1]:
         vc, pts = probe(path)
         _, first = position(vc, min(pts))
@@ -133,7 +134,7 @@ def inspect_file(path, audio, pair):
         return duration, 0, 0, round(first * 1e6)
     ac, _ = probe(path, audio=True)
     _, lead = position(ac, ac["first_pts"])
-    if not ac["continuous"] or lead is None or (pair[1] and ac["file_start_us"] != vc["file_start_us"]):
+    if not ac["continuous"] or lead is None or (vc is not None and ac["file_start_us"] != vc["file_start_us"]):
         raise ValueError("invalid_composite_clock")
     audio_start = round(lead * 1e6)
     length = round(ac["sample_count"] * 1e9 / ac["sample_rate"])

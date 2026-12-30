@@ -1,13 +1,18 @@
+import JobWorkspace from "../components/jobs/JobWorkspace";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import KanbanBoard from "../components/KanbanBoard";
-import DossierBatchWorkspace from '../components/DossierBatchWorkspace';
-import TodayInterviewsPanel from "../components/interview/TodayInterviewsPanel";
-const AnalyticsDashboard = lazy(() => import("../components/analytics/AnalyticsDashboard"));
+import DossierBatchWorkspace from "../components/DossierBatchWorkspace";
+const TodayInterviewsPanel=lazy(()=>import("../components/interview/TodayInterviewsPanel"));
+const AnalyticsDashboard = lazy(
+  () => import("../components/analytics/AnalyticsDashboard"),
+);
 const Campaigns = lazy(() => import("../components/campaigns/Campaigns"));
 const Referrals = lazy(() => import("./Referrals"));
 const Sourcing = lazy(() => import("../components/sourcing/Sourcing"));
-const SuggestedTalent = lazy(() => import("../components/jobs/SuggestedTalent"));
+const SuggestedTalent = lazy(
+  () => import("../components/jobs/SuggestedTalent"),
+);
 import NotificationsPanel from "../components/notifications/NotificationsPanel";
 import JobCreateForm from "../components/jobs/JobCreateForm";
 import { useNotifications } from "../hooks/useNotifications";
@@ -16,161 +21,516 @@ import { fetchActiveJobs } from "../services/jobsApi";
 import { useAppSelector } from "../store/hooks";
 import type { Job } from "../types/job";
 
-type HRTab = "kanban" | "new_job" | "interviews" | "analytics" | "notifications" | "review" | "sourcing" | "suggestions" | "campaigns" | "referrals";
-
-// ثبت آگهی فقط برای نقش‌های مدیریت آگهی (همان JOB_MANAGER_ROLES بک‌اند)؛ مصاحبه‌کننده این تب را نمی‌بیند
-const JOB_MANAGER_ROLES = ["Admin", "HR_Manager"];
-
-const TABS: { value: HRTab; label: string; managersOnly?: boolean }[] = [
-  { value: "kanban", label: "بورد کانبان" },
-  { value: "suggestions", label: "استعدادهای پیشنهادی", managersOnly: true },
-  { value: "sourcing", label: "جذب استعداد", managersOnly: true },
-  { value: "campaigns", label: "کمپین‌ها", managersOnly: true },
-  { value: "referrals", label: "معرفی کارکنان" },
-  { value: "review", label: "بررسی گروهی", managersOnly:true },
-  { value: "new_job", label: "ثبت آگهی", managersOnly: true },
-  { value: "interviews", label: "مصاحبه‌های امروز" },
-  { value: "analytics", label: "داشبورد تحلیلی", managersOnly: true },
-  { value: "notifications", label: "اعلان‌های فنی" },
+import { Link, useLocation, useNavigate, matchPath } from "react-router-dom";
+import {
+  Bell,
+  BriefcaseBusiness,
+  CalendarDays,
+  ChartNoAxesCombined,
+  CheckCheck,
+  ChevronDown,
+  ChevronLeft,
+  ClipboardList,
+  Columns3,
+  ContactRound,
+  FilePlus2,
+  Handshake,
+  Inbox,
+  Layers3,
+  LogOut,
+  MailPlus,
+  Menu as Bars,
+  PanelRightClose,
+  PanelRightOpen,
+  Send,
+  ShieldCheck,
+  Sparkles,
+  UserRound,
+  UsersRound,
+  WalletCards,
+  type LucideIcon,
+} from "lucide-react";
+import {
+  Button,
+  Dialog,
+  Loading,
+  Menu,
+  Problem,
+} from "../components/WorkspaceUI";
+import ThemeControl from "../components/ThemeControl";
+import ActiveSessionsPanel from "../components/security/ActiveSessionsPanel";
+import type { CandidateTab } from "./CandidatePortal";
+const CandidatePortal=lazy(()=>import("./CandidatePortal"));
+const TalentPools = lazy(() => import("./TalentPools"));
+const InterviewRoomPage = lazy(() => import("./InterviewRoomPage"));
+const JobInvitation = lazy(() => import("./JobInvitation"));
+type Entry = { path: string; label: string; icon: LucideIcon; group: string };
+const hiring = "استخدام",
+  talent = "ارتباط با استعدادها",
+  org = "سازمان",
+  personal = "فضای من";
+const nav = (
+  path: string,
+  label: string,
+  icon: LucideIcon,
+  group = hiring,
+): Entry => ({ path, label, icon, group });
+const interview = nav("/interviews", "مصاحبه‌های امروز", CalendarDays);
+const referrals = nav("/referrals", "معرفی کارکنان", Handshake, org);
+const inbox = nav("/inbox", "اعلان‌ها", Inbox, personal);
+const portal = [
+  nav("/portal/profile", "پروفایل", UserRound, personal),
+  nav("/portal/tracker", "پیگیری وضعیت", ClipboardList, personal),
+  nav("/portal/offers", "صندوق پیشنهادها", MailPlus, personal),
+  nav("/portal/interviews", "مصاحبه‌ها", CalendarDays, personal),
 ];
+const management = [
+  nav("/jobs", "بورد کانبان", Columns3),
+  nav("/jobs/new", "ثبت آگهی", FilePlus2),
+  nav("/jobs/review", "بررسی گروهی", CheckCheck),
+  interview,
+  nav("/jobs/suggestions", "استعدادهای پیشنهادی", Sparkles),
+  nav("/talent/pools", "استخرهای استعداد", UsersRound, talent),
+  nav("/talent/imports", "جذب استعداد", ContactRound, talent),
+  nav("/campaigns", "کمپین‌ها", Send, talent),
+  referrals,
+  nav("/reports", "داشبورد تحلیلی", ChartNoAxesCombined, org),
+];
+const roles: Record<string, string> = {
+  Admin: "مدیر سیستم",
+  HR_Manager: "منابع انسانی",
+  Interviewer: "مصاحبه‌کننده",
+  Candidate: "کارجو",
+  Employee: "کارمند",
+  Finance: "امور مالی",
+};
 
-export default function HRDashboard() {
-  const [activeTab, setActiveTab] = useState<HRTab>("kanban");
-  const [activeJobId, setActiveJobId] = useState("");
-  const { showToast } = useToast();
-  const queryClient = useQueryClient();
-  const role = useAppSelector((state) => state.auth.user?.role);
-  const canManageJobs = role !== undefined && JOB_MANAGER_ROLES.includes(role);
-  const viewer = useAppSelector(state => state.auth.user);
-  useEffect(() => {
-    if (canManageJobs && location.hash.startsWith("#sourcing-")) setActiveTab("sourcing");
-  }, [canManageJobs]);
-  const visibleTabs = TABS.filter((tab) => !tab.managersOnly || canManageJobs);
-
-  function handleJobCreated(job: Job) {
-    queryClient.invalidateQueries({ queryKey: ["jobs", "active"] });
-    setActiveJobId(job.job_id);
-    setActiveTab("kanban");
-  }
-
-  // آگهی‌های فعال برای منوی انتخاب آگهی؛ اولین آگهی به‌صورت پیش‌فرض انتخاب می‌شود
-  const { data: jobs = [], isLoading: isLoadingJobs } = useQuery({
-    queryKey: ["jobs", "active", viewer?.tenant_id, viewer?.id], queryFn: fetchActiveJobs,
-  });
-  useEffect(() => {
-    if (!activeJobId && jobs.length > 0) {
-      setActiveJobId(jobs[0].job_id);
+export default function HRDashboard({
+  onLogout,
+  invite,
+}: {
+  onLogout: () => void;
+  invite?: string;
+}) {
+  const viewer = useAppSelector((s) => s.auth.user)!;
+  const { role } = viewer,
+    manager = role === "Admin" || role === "HR_Manager",
+    candidate = role === "Candidate";
+  const scope = viewer.tenant_id + "/" + viewer.id;
+  const routes = [
+    ...(manager
+      ? management
+      : candidate
+        ? portal
+        : role === "Interviewer"
+          ? [interview, referrals]
+          : role === "Employee"
+            ? [nav("/referrals", "معرفی‌های من", Handshake, personal)]
+            : role === "Finance"
+              ? [nav("/referrals", "پاداش و پرداخت", WalletCards, personal)]
+              : []),
+    ...(["Employee", "Finance"].includes(role) ? [] : [inbox]),
+  ];
+  const { pathname, search, hash } = useLocation(),
+    go = useNavigate();
+  const params = new URLSearchParams(search);
+  const pool = matchPath("/talent/pools/:id", pathname)?.params.id;
+  const room = matchPath("/interview-room/:id", pathname)?.params.id;
+  const path =
+    params.get("view") === "sessions"
+      ? "/account/sessions"
+      : pathname === "/"
+        ? manager && hash.startsWith("#sourcing-")
+          ? "/talent/imports"
+          : candidate && invite
+            ? "/invitation"
+            : routes[0].path
+        : pathname.replace(/\/$/, "");
+  const active =
+    routes.find((item) => item.path === (pool ? "/talent/pools" : path)) ??
+    (path === "/account/sessions"
+      ? nav(path, "نشست‌های فعال", ShieldCheck, personal)
+      : candidate && invite && path === "/invitation"
+        ? nav(path, "دعوت شغلی", MailPlus, personal)
+        : undefined);
+  const [mini, setMini] = useState(() => {
+    try {
+      return localStorage.getItem("ats_nav") === "mini";
+    } catch {
+      return false;
     }
-  }, [jobs, activeJobId]);
-
-  // تعداد اعلان‌های خوانده‌نشده برای نشان (Badge) روی تب + Toast فوری برای اعلان جدید،
-  // حتی وقتی کاربر روی تب دیگری است
-  const { data: notificationsData } = useNotifications();
+  });
+  const [mobile, setMobile] = useState(false);
+  useEffect(() => {
+    if (!mobile) return;
+    const resize = () => {
+      if (window.innerWidth > 1100) setMobile(false);
+    };
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, [mobile]);
+  const queryClient = useQueryClient();
+  const { showToast } = useToast();
+  const [chosen, setChosen] = useState("");
+  const {
+    data: jobs = [],
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
+    queryKey: ["jobs", "active", viewer.tenant_id, viewer.id],
+    queryFn: fetchActiveJobs,
+    enabled: manager,
+  });
+  const job = params.get("job") || chosen;
+  const activeJobId =
+    jobs.find((j) => j.job_id === job)?.job_id ?? jobs[0]?.job_id ?? "";
+  const withJob = [
+    "/jobs",
+    "/jobs/suggestions",
+    "/jobs/review",
+    "/reports",
+  ].includes(path);
+  const href = (p: string) =>
+    p +
+    (["/jobs", "/jobs/suggestions", "/jobs/review", "/reports"].includes(p) &&
+    activeJobId
+      ? "?job=" + activeJobId
+      : "");
+  const { data: notificationsData } = useNotifications(
+    !["Employee", "Finance"].includes(role),
+  );
   const unreadCount = notificationsData?.unread_count ?? 0;
   const previousUnreadCount = useRef<number | null>(null);
 
   useEffect(() => {
     if (notificationsData === undefined) return;
-    if (previousUnreadCount.current !== null && unreadCount > previousUnreadCount.current) {
+    if (
+      previousUnreadCount.current !== null &&
+      unreadCount > previousUnreadCount.current
+    ) {
       const newest = notificationsData.items.find((item) => !item.is_read);
-      showToast(newest ? newest.title : "اعلان جدید سیستم", newest?.category === "alert" ? "error" : "success");
+      showToast(
+        newest ? newest.title : "اعلان جدید سیستم",
+        newest?.category === "alert" ? "error" : "success",
+      );
     }
     previousUnreadCount.current = unreadCount;
   }, [notificationsData, unreadCount, showToast]);
 
-  return (
-    <div className="min-h-screen bg-paper">
-      <div className="editorial-shell">
-        <p className="editorial-label mb-2">فضای کار استخدام / منابع انسانی</p>
-        <h1 className="mb-2 text-heading sm:text-display">
-          داشبورد کارشناس منابع انسانی
-        </h1>
-        <p className="mb-8 max-w-prose text-body text-muted">
-          بورد کانبان فرآیند استخدام، و دسترسی سریع به فرم‌های ارزیابی مصاحبه‌های امروز.
-        </p>
-
-        <div className={["sourcing","campaigns","referrals"].includes(activeTab) ? "hidden" : "mb-8 flex min-w-0 flex-col gap-2 sm:max-w-lg"}>
-          <label htmlFor="job-select" className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-            آگهی شغلی
-          </label>
-          <select
-            id="job-select"
-            value={activeJobId}
-            onChange={(event) => setActiveJobId(event.target.value)}
-            disabled={isLoadingJobs || jobs.length === 0}
-            className="w-full min-w-0 rounded border border-slate-500 bg-white dark:bg-slate-800 px-3 py-2 text-body"
-          >
-            {isLoadingJobs && <option value="">در حال بارگذاری آگهی‌ها...</option>}
-            {!isLoadingJobs && jobs.length === 0 && <option value="">هنوز هیچ آگهی فعالی ثبت نشده</option>}
-            {jobs.map((job) => (
-              <option key={job.job_id} value={job.job_id}>
-                {job.title}
-              </option>
-            ))}
-          </select>
-          {!isLoadingJobs && jobs.length === 0 && canManageJobs && activeTab !== "new_job" && (
-            <button
-              onClick={() => setActiveTab("new_job")}
-              className="mt-1 self-start text-xs font-semibold text-blue-600 dark:text-blue-300 hover:underline"
-            >
-              ثبت اولین آگهی
-            </button>
-          )}
+  useEffect(() => {
+    setMobile(false);
+    document.title = (active?.label ?? "سامانه جذب") + " | ATS Smart";
+    document.getElementById("main-content")?.focus({ preventScroll: true });
+    document.documentElement.scrollTop = 0;
+  }, [path, pool, active?.label]);
+  function toggle() {
+    setMini(!mini);
+    try {
+      localStorage.setItem("ats_nav", mini ? "full" : "mini");
+    } catch {
+      /* ذخیره‌سازی در دسترس نیست */
+    }
+  }
+  function sidebar(small: boolean) {
+    return (
+      <div className="side-inner">
+        <div className="wordmark">
+          <span>
+            <Layers3 size={22} aria-hidden />
+          </span>
+          <b dir="ltr">ATS Smart</b>
         </div>
-
-        <div role="tablist" aria-label="بخش‌های داشبورد" className="mb-6 flex max-w-full gap-1 overflow-x-auto border-b border-rule"
-          onKeyDown={(event) => {
-            if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-            event.preventDefault();
-            const current = visibleTabs.findIndex((tab) => tab.value === activeTab);
-            const next = event.key === "Home" ? 0 : event.key === "End" ? visibleTabs.length - 1
-              : (current + (event.key === "ArrowLeft" ? 1 : -1) + visibleTabs.length) % visibleTabs.length;
-            setActiveTab(visibleTabs[next].value);
-            event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
-          }}>
-          {visibleTabs.map((tab) => (
-            <button
-              key={tab.value}
-              role="tab"
-              id={`hr-tab-${tab.value}`}
-              aria-controls={`hr-panel-${tab.value}`}
-              tabIndex={activeTab === tab.value ? 0 : -1}
-              aria-selected={activeTab === tab.value}
-              onClick={() => setActiveTab(tab.value)}
-              className={`shrink-0 border-b-2 px-4 py-3 text-sm font-medium leading-7 transition-colors ${
-                activeTab === tab.value
-                  ? "border-slate-700 dark:border-slate-500 text-ink"
-                  : "border-transparent text-muted hover:bg-wash hover:text-ink"
-              }`}
-            >
-              {tab.label}
-              {tab.value === "notifications" && unreadCount > 0 && (
-                <span className="ms-1.5 rounded-full bg-red-600 dark:bg-red-700 px-1.5 py-0.5 text-[10px] font-bold text-white dark:text-slate-100">
-                  {unreadCount.toLocaleString("fa-IR")}
-                </span>
-              )}
-            </button>
+        <nav aria-label="ناوبری اصلی">
+          {[...new Set(routes.map((r) => r.group))].map((group) => (
+            <section key={group}>
+              <h2>{group}</h2>
+              {routes
+                .filter(
+                  (r) => r.group === group && r.path !== "/jobs/suggestions",
+                )
+                .map(({ path: p, icon: Icon, label }) => (
+                  <Link
+                    aria-current={
+                      active?.path === p ||
+                      (p === "/jobs" && path === "/jobs/suggestions")
+                        ? "page"
+                        : undefined
+                    }
+                    aria-label={label}
+                    data-tip={label}
+                    onFocus={(e) =>
+                      e.currentTarget.style.setProperty(
+                        "--tip-y",
+                        e.currentTarget.getBoundingClientRect().top + "px",
+                      )
+                    }
+                    onMouseEnter={(e) =>
+                      e.currentTarget.style.setProperty(
+                        "--tip-y",
+                        e.currentTarget.getBoundingClientRect().top + "px",
+                      )
+                    }
+                    key={p}
+                    to={href(p)}
+                    onClick={() => setMobile(false)}
+                  >
+                    <Icon aria-hidden size={19} />
+                    <span>{label}</span>
+                    {p === "/inbox" && unreadCount > 0 && (
+                      <b>{unreadCount.toLocaleString("fa")}</b>
+                    )}
+                  </Link>
+                ))}
+            </section>
           ))}
-        </div>
-
-        <section role="tabpanel" id={`hr-panel-${activeTab}`} aria-labelledby={`hr-tab-${activeTab}`} tabIndex={0}>
-        {activeTab === "kanban" && <KanbanBoard key={activeJobId} jobId={activeJobId} />}
-        {activeTab === "referrals" && <Suspense fallback={<p role="status">در حال بارگذاری…</p>}><Referrals key={viewer?.id}/></Suspense>}
-        {activeTab === "suggestions" && canManageJobs && <Suspense fallback={<p>در حال بارگذاری…</p>}>
-          <SuggestedTalent key={activeJobId} jobId={activeJobId} scope={viewer?.tenant_id + "/" + viewer?.id} />
-        </Suspense>}
-        {activeTab === "campaigns" && canManageJobs && <Suspense fallback={<p role="status">در حال بارگذاری…</p>}>
-          <Campaigns key={viewer?.tenant_id + "/" + viewer?.id} scope={viewer?.tenant_id + "/" + viewer?.id} jobs={jobs}/>
-        </Suspense>}
-        {activeTab === "sourcing" && canManageJobs && <Suspense fallback={<p role="status">در حال بارگذاری…</p>}>
-          <Sourcing key={viewer?.tenant_id + "/" + viewer?.id} />
-        </Suspense>}
-        {activeTab === "review" && canManageJobs && <DossierBatchWorkspace key={activeJobId} jobId={activeJobId}/>}
-        {activeTab === "new_job" && canManageJobs && <JobCreateForm onCreated={handleJobCreated} />}
-        {activeTab === "interviews" && <TodayInterviewsPanel />}
-        {activeTab === "analytics" && <Suspense fallback={<p role="status">در حال بارگذاری داشبورد…</p>}><AnalyticsDashboard jobId={activeJobId} /></Suspense>}
-        {activeTab === "notifications" && <NotificationsPanel />}
-        </section>
+        </nav>
+        {!small && (
+          <button
+            className="nav-toggle"
+            onClick={toggle}
+            aria-label={mini ? "باز کردن نوار کناری" : "جمع کردن نوار کناری"}
+            aria-expanded={!mini}
+          >
+            {mini ? <PanelRightOpen /> : <PanelRightClose />}
+            <span>جمع کردن نوار</span>
+          </button>
+        )}
+      </div>
+    );
+  }
+  function created(j: Job) {
+    resetForm((n) => n + 1);
+    void queryClient.invalidateQueries({ queryKey: ["jobs", "active"] });
+    setChosen(j.job_id);
+    go("/jobs?job=" + j.job_id);
+  }
+  const [createdCount, resetForm] = useState(0);
+  const visited = useRef(new Set<string>());
+  useEffect(() => {
+    visited.current.add(path);
+  }, [path]);
+  const keep = (p: string, node: React.ReactNode) =>
+    path === p || visited.current.has(p) ? (
+      <div key={p} hidden={path !== p}>
+        <Suspense fallback={<Loading />}>{node}</Suspense>
+      </div>
+    ) : null;
+  if (room && !["Employee", "Finance"].includes(role))
+    return (
+      <Suspense fallback={<Loading />}>
+        <InterviewRoomPage interviewId={room} />
+      </Suspense>
+    );
+  return (
+    <div dir="rtl" className={"workspace" + (mini ? " mini" : "")}>
+      <a href="#main-content" className="skip-work">
+        رفتن به محتوای اصلی
+      </a>
+      <aside className="rail">{sidebar(false)}</aside>
+      {mobile && (
+        <Dialog
+          title="بخش‌های سامانه"
+          className="nav-sheet"
+          onClose={() => setMobile(false)}
+        >
+          {sidebar(true)}
+        </Dialog>
+      )}
+      <div className="work-area">
+        <header className="work-bar">
+          <Button
+            className="mobile-toggle"
+            aria-label="باز کردن منو"
+            aria-haspopup="dialog"
+            aria-expanded={mobile}
+            onClick={() => setMobile(true)}
+          >
+            <Bars size={20} />
+          </Button>
+          <nav aria-label="مسیر صفحه" className="crumbs">
+            <span>{active?.group}</span>
+            <ChevronLeft size={15} aria-hidden />
+            <strong>
+              {path === "/jobs" && active
+                ? "مراحل استخدام"
+                : (active?.label ?? "دسترسی محدود")}
+            </strong>
+          </nav>
+          {!["Employee", "Finance"].includes(role) && (
+            <Link
+              className="bell"
+              title="صندوق اعلان‌ها"
+              aria-label={`صندوق اعلان‌ها، ${unreadCount} خوانده‌نشده`}
+              to="/inbox"
+            >
+              <Bell size={19} aria-hidden />
+              {unreadCount > 0 && <i />}
+            </Link>
+          )}
+          <Menu
+            label={"حساب کاربری " + roles[role]}
+            trigger={
+              <>
+                <span className="monogram">
+                  <UserRound size={18} />
+                </span>
+                <strong>{roles[role]}</strong>
+                <ChevronDown size={16} />
+              </>
+            }
+          >
+            <bdi>{viewer.email}</bdi>
+            <ThemeControl />
+            <Link to="/account/sessions">
+              <ShieldCheck size={17} />
+              نشست‌های فعال
+            </Link>
+            <button onClick={onLogout}>
+              <LogOut size={17} />
+              خروج
+            </button>
+          </Menu>
+        </header>
+        <main id="main-content" tabIndex={-1}>
+          {active && manager && withJob && (
+            <div className="page-heading" data-job={path==="/jobs"||path==="/jobs/suggestions"}>
+              <h1 className={path==="/jobs"||path==="/jobs/suggestions"?"sr-only":undefined}>{active.label}</h1>
+              {isError ? (
+                <Problem retry={() => void refetch()}>
+                  دریافت آگهی‌ها ممکن نشد.
+                </Problem>
+              ) : (
+                <label className="job-picker">
+                  <BriefcaseBusiness aria-hidden size={18} />
+                  <span className="sr-only">آگهی شغلی</span>
+                  <select
+                    id="job-select"
+                    aria-label="آگهی شغلی"
+                    value={activeJobId}
+                    disabled={!jobs.length}
+                    onChange={(e) => {
+                      setChosen(e.target.value);
+                      go(path + "?job=" + e.target.value);
+                    }}
+                  >
+                    {!jobs.length && (
+                      <option value="">
+                        {isLoading ? "در حال دریافت…" : "آگهی فعالی نیست"}
+                      </option>
+                    )}
+                    {jobs.map((j) => (
+                      <option key={j.job_id} value={j.job_id}>
+                        {j.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {path === "/jobs" && (
+                <Link className="ui-button primary" to="/jobs/new">
+                  <FilePlus2 size={17} />
+                  {!isLoading && !jobs.length ? "ثبت اولین آگهی" : "ثبت آگهی"}
+                </Link>
+              )}
+            </div>
+          )}
+          {manager &&
+            !isError &&
+            (path === "/jobs" || path === "/jobs/suggestions") &&
+            jobs
+              .filter((j) => j.job_id === activeJobId)
+              .map((j) => <JobWorkspace key={j.job_id} job={j} view={path} />)}
+          <Suspense fallback={<Loading />}>
+            {!active ? (
+              <Problem>
+                دسترسی به این صفحه ممکن نیست.{" "}
+                <Link className="source-link" to={routes[0].path}>
+                  بازگشت به فضای کار
+                </Link>
+              </Problem>
+            ) : (
+              <>
+                {path === "/inbox" && <NotificationsPanel />}
+                {path === "/account/sessions" && (
+                  <>
+                    <Link className="ui-button" to={routes[0].path}>
+                      بازگشت
+                    </Link>
+                    <ActiveSessionsPanel />
+                  </>
+                )}
+                {path === "/referrals" && <Referrals />}
+                {path === "/interviews" && <TodayInterviewsPanel />}
+                {candidate && path.startsWith("/portal/") && (
+                  <h1 className="portal-title">پورتال کارجو</h1>
+                )}
+                {candidate && path === "/invitation" && invite && (
+                  <JobInvitation token={invite} account={viewer.id} />
+                )}
+                {manager && (
+                  <>
+                    {withJob && isLoading ? (
+                      <Loading />
+                    ) : (
+                      path === "/jobs" &&
+                      !isError && (
+                        <KanbanBoard
+                          key={activeJobId}
+                          jobId={activeJobId}
+                          scope={scope}
+                        />
+                      )
+                    )}
+                    {path === "/jobs/suggestions" && (
+                      <SuggestedTalent
+                        key={activeJobId}
+                        jobId={activeJobId}
+                        scope={scope}
+                      />
+                    )}
+                    {path === "/jobs/review" && (
+                      <DossierBatchWorkspace
+                        key={activeJobId}
+                        jobId={activeJobId}
+                      />
+                    )}
+                    {path === "/reports" && (
+                      <AnalyticsDashboard jobId={activeJobId} />
+                    )}
+                    {active.path === "/talent/pools" && (
+                      <TalentPools poolId={pool} scope={scope} jobs={jobs} />
+                    )}
+                    {path === "/talent/imports" && <Sourcing />}
+                  </>
+                )}
+              </>
+            )}
+          </Suspense>
+          {candidate &&
+            portal.map((p) =>
+              keep(
+                p.path,
+                <CandidatePortal
+                  route={p.path.split("/")[2] as CandidateTab}
+                />,
+              ),
+            )}
+          {manager &&
+            keep(
+              "/campaigns",
+              <Campaigns
+                scope={scope}
+                jobs={jobs}
+                visible={path === "/campaigns"}
+              />,
+            )}
+          {manager &&
+            keep(
+              "/jobs/new",
+              <JobCreateForm key={createdCount} onCreated={created} />,
+            )}
+        </main>
       </div>
     </div>
   );

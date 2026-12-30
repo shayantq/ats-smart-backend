@@ -37,6 +37,7 @@ async def _alembic(database_url: str, target: str) -> tuple[int, str]:
         stderr=asyncio.subprocess.STDOUT,
     )
     output, _ = await process.communicate()
+    assert process.returncode is not None
     return process.returncode, output.decode("utf-8", errors="replace")
 
 
@@ -158,6 +159,7 @@ async def test_migration_preserves_legacy_data_and_survives_table_locks(legacy_d
         assert counts_after == counts_before  # هیچ داده‌ای از دست نرفت
 
         default_tenant = await connection.fetchrow("SELECT id, owner_id FROM companies")
+        assert default_tenant is not None
         assert default_tenant["owner_id"] == ids["admin"]
         for table in ("jobs", "applications", "resumes", "interviews", "status_history", "interview_questions"):
             tenants = await connection.fetch(f"SELECT DISTINCT tenant_id FROM {table}")

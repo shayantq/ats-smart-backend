@@ -21,8 +21,12 @@ def cleanser(tokenizer):
 
 
 def test_record_has_exactly_three_fields_and_deterministic_output(cleanser, tokenizer):
-    first = cleanser.process(sample_source()).record
-    second = Cleanser(tokenizer, CleansingConfig(max_tokens=100_000)).process(sample_source()).record
+    first_clean = cleanser.process(sample_source())
+    assert first_clean is not None
+    first = first_clean.record
+    second_clean = Cleanser(tokenizer, CleansingConfig(max_tokens=100_000)).process(sample_source())
+    assert second_clean is not None
+    second = second_clean.record
     assert list(first) == ["instruction", "input", "output"]
     assert first == second
     assert first["instruction"] == INSTRUCTION

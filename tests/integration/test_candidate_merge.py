@@ -99,6 +99,10 @@ async def test_registered(registered, team, client, db_session):  # noqa:F811
     assert (await client.post(MERGE, headers=team.h, json={**body, "choices": {}})).status_code == 409
     combined = await engine.projection(db_session, team.tid, cid, True)
     assert combined and combined["skills"] == ["Python", "SQL"] and combined["first_name"] == "مریم"
+    followup = await client.post(BASE, headers=team.h, json={**team.data, "profile": {"email": email}})
+    assert followup.status_code == 409
+    assert "first_name" not in followup.json()["conflict"]["existing"][0]["profile"]
+    assert "مریم" not in followup.text
     status = await client.get(r.headers["location"], headers=team.h)
     assert status.json()["merge"]["provenance"]["skills"] == ["registered", body["job_id"]]
     assert "مریم" not in status.text

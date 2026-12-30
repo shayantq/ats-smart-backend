@@ -9,7 +9,7 @@ from evaluation.resumes.metrics import score, prf
 from evaluation.resumes.run import load, CORPUS
 
 
-def row(company="Synthetic Lab", title="Engineer", duration="2020 - 2022", **kw):
+def row(company="Synthetic Lab", title="Engineer", duration: str | None = "2020 - 2022", **kw):
     return Record(kind="employment", fields=dict(company=company, job_title=title, duration=duration), **kw)
 
 
@@ -86,8 +86,14 @@ def test_numeric_tolerance_is_bounded_and_false_evidence_not_accepted():
 
 def test_generated_pdf_is_reproducible_and_types_are_real(tmp_path):
     import fitz
+    from pymupdf.utils import get_text
     from pathlib import Path
     from evaluation.resumes.fixtures import render
+
+    def text_at(pdf, index):
+        text = get_text(pdf.load_page(index), "text")
+        assert isinstance(text, str)
+        return text.strip()
 
     cases, _, _ = load()
     by_id = {c.id: c for c in cases}
@@ -96,11 +102,11 @@ def test_generated_pdf_is_reproducible_and_types_are_real(tmp_path):
     b = render(by_id["en-inline"], tmp_path / "b", font)
     assert a.read_bytes() == b.read_bytes()
     with fitz.open(a) as pdf:
-        assert pdf[0].get_text().strip()
+        assert text_at(pdf, 0)
     with fitz.open(render(by_id["en-inline-image"], tmp_path / "c", font)) as pdf:
-        assert not pdf[0].get_text().strip()
+        assert not text_at(pdf, 0)
     with fitz.open(render(by_id["mixed-hybrid"], tmp_path / "d", font)) as pdf:
-        assert pdf[0].get_text().strip() and not pdf[1].get_text().strip()
+        assert text_at(pdf, 0) and not text_at(pdf, 1)
 
 
 def test_stage_failure_keeps_false_negatives_and_redacts_exception(tmp_path, monkeypatch):

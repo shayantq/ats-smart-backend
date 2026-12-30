@@ -1,3 +1,5 @@
+import { WalletCards } from "lucide-react";
+import { EmptyState } from "../components/WorkspaceUI";
 import { useState, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest, ApiError } from "../services/apiClient";
@@ -258,7 +260,7 @@ export default function ReferralRewards({ scope }: { scope: string }) {
             ))}
           </div>
           {!data.items.length && (
-            <p className={box}>پاداشی با این وضعیت پیدا نشد.</p>
+            <EmptyState icon={WalletCards} title="پاداشی با این وضعیت پیدا نشد.">{state?<button className="ui-button" onClick={()=>{filter("");setPage(0)}}>نمایش همه وضعیت‌ها</button>:<p>با ثبت پاداش، مبلغ و وضعیت آن در این بخش نمایش داده می‌شود.</p>}</EmptyState>
           )}
           {data.items.map((r) => {
             const actions: string[] = [];

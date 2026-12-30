@@ -213,6 +213,7 @@ async def test_cancel_releases_slot_and_connection():
     async def handler(req):
         entered.set()
         await asyncio.sleep(20)
+        raise AssertionError("expected cancellation")
 
     async with InferenceClient("http://inference", lambda: "test", transport=httpx.MockTransport(handler)) as client:
         task = asyncio.create_task(client.analyze(request()))
@@ -342,6 +343,7 @@ async def test_pipeline_reuses_caller_verified_intermediates(monkeypatch):
     result = await pipeline.run_model_pipeline(
         b"test", "test.pdf", {"title": "Developer"}, saved_text="synthetic", saved_parsed={}
     )
+    assert result.metrics is not None
     assert result.metrics["input_tokens"] == 100
     assert result.metrics["output_tokens"] == 200
 
@@ -414,8 +416,13 @@ async def test_llama_cpp_rejects_unfinished_generation(monkeypatch, stop_type, a
             assert (await engine.analyze(request())).analysis.score == 70
             app = create_app(engine)
             app.state.engine = engine
-            route = next(route for route in app.routes if route.path == "/v1/analyze")
-            app.dependency_overrides[route.dependant.dependencies[0].call] = lambda: object()
+            from fastapi.routing import APIRoute
+
+            route = next(route for route in app.routes if isinstance(route, APIRoute) and route.path == "/v1/analyze")
+            assert isinstance(route, APIRoute)
+            dependency = route.dependant.dependencies[0].call
+            assert dependency is not None
+            app.dependency_overrides[dependency] = lambda: object()
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as local:
                 result = await local.post("/v1/analyze", json=request().model_dump())
             assert result.headers["X-ATS-Time-Engine-Prompt-Tokens"] == "111"
@@ -564,6 +571,7 @@ async def test_asgi_disconnect_cancels_engine_and_drains_capacity():
         entered.set()
         try:
             await asyncio.sleep(30)
+            raise AssertionError("expected cancellation")
         finally:
             cancelled.set()
 
@@ -571,8 +579,13 @@ async def test_asgi_disconnect_cancels_engine_and_drains_capacity():
         engine = Engine(http=http, tokenizer=FakeTokenizer())
         app = create_app()
         app.state.engine = engine
-        route = next(route for route in app.routes if route.path == "/v1/analyze")
-        app.dependency_overrides[route.dependant.dependencies[0].call] = lambda: object()
+        from fastapi.routing import APIRoute
+
+        route = next(route for route in app.routes if isinstance(route, APIRoute) and route.path == "/v1/analyze")
+        assert isinstance(route, APIRoute)
+        dependency = route.dependant.dependencies[0].call
+        assert dependency is not None
+        app.dependency_overrides[dependency] = lambda: object()
         messages = asyncio.Queue()
         messages.put_nowait({"type": "http.request", "body": request().model_dump_json().encode(), "more_body": False})
         sent = []

@@ -62,7 +62,11 @@ async def test_real_updates(case, job, db_session, make_tenant, monkeypatch, sce
     people = []
     for user in [case.hr, case.admin, case.assigned, case.candidate, outsider]:
         sid = seed_session(user.id)
-        await cache.hset("session:" + sid, mapping=await case.redis.hgetall("session:" + sid))
+        import inspect
+
+        pending = cache.hset("session:" + sid, mapping=await case.redis.hgetall("session:" + sid))
+        assert inspect.isawaitable(pending)
+        await pending
         await cache.expire("session:" + sid, 120)
         raw, _ = create_access_token(str(user.id), tenant_id=user.tenant_id, session_id=sid)
         people.append(dict(token=raw, id=str(user.id), tenant_id=str(user.tenant_id), role=user.role))
@@ -88,11 +92,14 @@ async def test_real_updates(case, job, db_session, make_tenant, monkeypatch, sce
         )
 
         async def line():
+            assert process.stdout is not None
             value = (await asyncio.wait_for(process.stdout.readline(), 35)).decode().strip()
             assert value, "browser exited"
             return value
 
-        origin = await line()
+        from websockets.typing import Origin
+
+        origin = Origin(await line())
         assert origin.startswith("http://127.0.0.1:")
         monkeypatch.setattr(settings, "FRONTEND_ORIGIN", origin)
         url = f"ws://127.0.0.1:{port}/api/v1/notifications/interview-analytics"
@@ -101,10 +108,12 @@ async def test_real_updates(case, job, db_session, make_tenant, monkeypatch, sce
                 await ws.send(json.dumps(dict(access_token=denied["token"], status_updates=True)))
                 with pytest.raises(ConnectionClosed) as closed:
                     await asyncio.wait_for(ws.recv(), 3)
+                assert closed.value.rcvd is not None
                 assert closed.value.rcvd.code == 1008
         async with connect(url, origin=origin, proxy=None) as foreign:
             await foreign.send(json.dumps(dict(access_token=people[4]["token"], status_updates=True)))
             assert json.loads(await foreign.recv())["event_type"] == "INTERVIEW_ANALYTICS_CONNECTED"
+            assert process.stdin is not None
             process.stdin.write(
                 (json.dumps(dict(people=people[:3], id=str(job.row.id), failure=failure)) + "\n").encode()
             )

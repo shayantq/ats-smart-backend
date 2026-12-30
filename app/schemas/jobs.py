@@ -67,6 +67,11 @@ class JobResponse(BaseModel):
     created_by: uuid.UUID
     created_at: Optional[datetime] = None
 
+    @field_validator("skills_required", mode="before")
+    @classmethod
+    def normalize_missing_skills(cls, value):
+        return [] if value is None else value
+
     model_config = {"from_attributes": True, "populate_by_name": True}
 
 

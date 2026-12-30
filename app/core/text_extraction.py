@@ -13,12 +13,13 @@
 و همیشه لایه‌ی متنی دارد، پس نیازی به مسیر OCR ندارد.
 """
 
+from typing import overload, Literal
 import hashlib
 import pytesseract
 from docx import Document
 
 from app.core.config import settings
-from app.core.pdf_layout import EXTRACTION_VERSION
+from app.core.pdf_layout import EXTRACTION_VERSION, Extraction
 
 import io
 
@@ -34,7 +35,15 @@ class UnreadableResumeFileError(Exception):
     """
 
 
-def extract_raw_text(file_bytes: bytes, filename: str, *, with_layout: bool = False):
+@overload
+def extract_raw_text(file_bytes: bytes, filename: str, *, with_layout: Literal[False] = False) -> str: ...
+
+
+@overload
+def extract_raw_text(file_bytes: bytes, filename: str, *, with_layout: Literal[True]) -> Extraction: ...
+
+
+def extract_raw_text(file_bytes: bytes, filename: str, *, with_layout: bool = False) -> Extraction | str:
     """
     نقطه‌ی ورود اصلی ماژول: از روی پسوند فایل، مسیر پردازش مناسب (PDF یا DOCX)
     را انتخاب و متن خام یکپارچه‌ی آن را برمی‌گرداند.
@@ -52,7 +61,7 @@ def extract_raw_text(file_bytes: bytes, filename: str, *, with_layout: bool = Fa
     if lowered_filename.endswith(".docx"):
         text = _extract_from_docx(file_bytes)
         return (
-            dict(
+            Extraction(
                 version=EXTRACTION_VERSION,
                 file_sha256=hashlib.sha256(file_bytes).hexdigest(),
                 raw_text=text,
@@ -67,7 +76,7 @@ def extract_raw_text(file_bytes: bytes, filename: str, *, with_layout: bool = Fa
     raise UnreadableResumeFileError("unsupported_format")
 
 
-def _extract_from_pdf(file_bytes: bytes) -> dict:
+def _extract_from_pdf(file_bytes: bytes) -> Extraction:
     from app.core.pdf_layout import extract_pdf
 
     try:

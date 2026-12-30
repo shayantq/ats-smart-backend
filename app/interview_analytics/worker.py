@@ -1,6 +1,7 @@
 """مصرف مستقل رویداد ضبط و نهایی کردن گزارش پس از بررسی دوباره رضایت."""
 
 import asyncio
+import inspect
 from contextlib import suppress
 import logging
 import os
@@ -31,7 +32,7 @@ LEASE = GROUP + ":single-job"
 LOG = logging.getLogger(__name__)
 
 
-async def mark(ids, digest, failure=None):
+async def mark(ids: tuple[UUID, UUID], digest, failure=None):
     async with notifications.AsyncSessionLocal.begin() as db:
         interview, report = await notifications.locked_report(db, *ids, digest)
         if report is None:
@@ -139,7 +140,7 @@ def assemble(manifest, digest, audio, video, extent, incomplete):
     return report
 
 
-async def process(client, store, event, ids, digest, wait_audio, final_attempt):
+async def process(client, store, event, ids: tuple[UUID, UUID], digest, wait_audio, final_attempt):
     row = await current(event)
     bucket = settings.INTERVIEW_RECORDING_S3_BUCKET
     prefix = f"interviews/{ids[0].hex}/{ids[1].hex}/{row['room_id']}/"
@@ -178,7 +179,9 @@ async def process(client, store, event, ids, digest, wait_audio, final_attempt):
     report = await asyncio.to_thread(assemble, manifest, digest, audio, video, extent, incomplete)
     if hashes and report["summary"]["synchronization"] == "synchronized":
         report["module_quality"]["playback"] = playback.bind(verified["media_state"], digest, hashes)
-    await notifications.finalize_report(*ids, report, expected_digest=digest, expected_media=verified["media_state"])
+    await notifications.finalize_report(
+        *ids, dict(report), expected_digest=digest, expected_media=verified["media_state"]
+    )
     return True
 
 
@@ -265,7 +268,10 @@ async def run():
                     heartbeat.cancel()
                     await asyncio.gather(job, heartbeat, return_exceptions=True)
                     with suppress(RedisError):
-                        await client.eval(RELEASE, 1, LEASE, token)
+                        pending = client.eval(RELEASE, 1, LEASE, token)
+                        if not inspect.isawaitable(pending):
+                            raise TypeError("async_redis_required")
+                        await pending
         except Exception:
             LOG.warning("analytics_consumer_unavailable")
             await asyncio.sleep(5)

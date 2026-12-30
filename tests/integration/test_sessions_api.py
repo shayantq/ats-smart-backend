@@ -198,7 +198,7 @@ def _queued_alerts(connection) -> list:
     return [
         job
         for job in Queue(QUEUE_NOTIFICATIONS, connection=connection).get_jobs()
-        if job.func_name.endswith("_login_email_task") or job.func_name.endswith("_signin_email_task")
+        if isinstance(job.func_name, str) and job.func_name.endswith(("_login_email_task", "_signin_email_task"))
     ]
 
 
