@@ -31,7 +31,10 @@ test("درگ و دراپ مجاز: کارت به مرحله‌ی بعد می‌�
   const draftCard = cardInColumn(page, "Draft", "Sara E2E");
   await expect(draftCard).toBeVisible();
 
-  await draftCard.dragTo(page.getByTestId("kanban-column-Applied"));
+  // اسکرول خودکار ستون بلند بین فشردن و حرکت ماوس می‌تواند شروع درگ را لغو کند.
+  const applied = page.getByTestId("kanban-column-Applied");
+  await applied.scrollIntoViewIfNeeded();
+  await draftCard.dragTo(applied);
 
   await expect(page.getByRole("status")).toHaveText("وضعیت Sara E2E با موفقیت به ثبت اولیه تغییر کرد.");
   await expect(cardInColumn(page, "Applied", "Sara E2E")).toBeVisible();
@@ -50,7 +53,9 @@ test("درگ و دراپ غیرمجاز: پرش از غربالگری به مص�
   const screeningCard = cardInColumn(page, "Screening", "Reza E2E");
   await expect(screeningCard).toBeVisible();
 
-  await screeningCard.dragTo(page.getByTestId("kanban-column-HR Interview"));
+  const hrInterview = page.getByTestId("kanban-column-HR Interview");
+  await hrInterview.scrollIntoViewIfNeeded();
+  await screeningCard.dragTo(hrInterview);
 
   await expect(page.getByRole("status")).toHaveText("انتقال Reza E2E به مصاحبه HR طبق قوانین مجاز نیست.");
   await expect(cardInColumn(page, "Screening", "Reza E2E")).toBeVisible();
