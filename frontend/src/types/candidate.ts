@@ -46,6 +46,7 @@ export interface OfferResponseResult {
 }
 
 export interface ResumeUploadResult {
+  referral_status?: "independent"|"verified"|"rejected"|"verification_required";
   application_id: string;
   status: ApplicationStatus;
   message: string;

@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from "../services/apiClient";
-import {referralHint} from "../services/referralHint";
+import {checkedHint,forgetReferral} from "../services/referralHint";
 
-type Offer = { organization: string; title: string; description: string; skills: string[]; expires_at: string };
+type Offer = { job_id:string;organization: string; title: string; description: string; skills: string[]; expires_at: string };
 const outcomes = {
   accept:"درخواست استخدام شما ثبت شد. می‌توانید آن را در پورتال کارجو پیگیری کنید.",
   reject:"دعوت را رد کردید. درخواست استخدامی ثبت نشد.",
@@ -16,8 +16,8 @@ export default function JobInvitation({ token, account }: { token: string; accou
   const [done,setDone] = useState("");
   const [error,setError] = useState("");
   const [busy,setBusy] = useState(false);
-  const post = <T,>(action: string) => apiRequest<T>("/job-invitations/"+action+"/", {
-    method:"POST", headers:{"Content-Type":"text/plain",...(action==="accept"&&referralHint()?{"X-Referral-Code":referralHint()!.code}:{})}, body:token, cache:"no-store", referrerPolicy:"no-referrer",
+  const post = <T,>(action: string,code?:string) => apiRequest<T>("/job-invitations/"+action+"/", {
+    method:"POST", headers:{"Content-Type":"text/plain",...(code?{"X-Referral-Code":code}:{})}, body:token, cache:"no-store", referrerPolicy:"no-referrer",
   });
   const result = useQuery({queryKey:["invitation-review",account],queryFn:()=>post<Offer>("review"),
     retry:false, gcTime:0, refetchOnWindowFocus:false, enabled:!done});
@@ -26,7 +26,9 @@ export default function JobInvitation({ token, account }: { token: string; accou
     setBusy(true);
     setError("");
     try {
-      const result=await post<{referral_message?:string}>(action);
+      const hint=action==="accept"&&offer?.job_id?await checkedHint(offer.job_id).catch(()=>undefined):undefined;
+      const result=await post<{referral_message?:string}>(action,hint?.code);
+      if(action==="accept"&&offer?.job_id)forgetReferral(offer.job_id);
       setDone(outcomes[action]+(result?.referral_message?" "+result.referral_message:""));
     } catch {
       setError("نتیجه تأیید نشد. ممکن است دعوت منقضی یا قبلاً استفاده شده باشد. پورتال خود را بررسی کنید.");

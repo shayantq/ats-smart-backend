@@ -1,6 +1,10 @@
 # نسخه محلی مستقل از داده‌های قبلی، همراه docker-compose.yml
 x-workspace: &workspace
   image: ats-smart-backend:workspace
+  build:
+    context: .
+    args:
+      DEBIAN_MIRROR: https://deb.debian.org
   env_file:
     - ./secrets/ats-local.env
   environment:
@@ -19,6 +23,7 @@ services:
   workspace_mail:
     restart: unless-stopped
     image: axllent/mailpit:v1.31.6
+    command: ["--smtp-disable-rdns"]
     networks: [ats_internal, workspace_mail_ui]
     ports: ["127.0.0.1:18025:8025"]
   workspace_notifications:
@@ -42,6 +47,7 @@ services:
     networks: [ats_data, ats_cache, ats_internal]
     depends_on: [workspace_cache, workspace_mail, postgres_db]
   workspace_cache:
+    stop_grace_period: 60s
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -51,7 +57,7 @@ services:
     image: redis:7.4-alpine
     networks: [ats_cache]
     volumes: [workspace_cache_data:/data]
-    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "always", "--maxmemory-policy", "noeviction"]
   migrate: *workspace
   backend_api:
     <<: *workspace
@@ -64,7 +70,12 @@ services:
           create_host_path: false
     ports: !override ["127.0.0.1:8000:8000"]
   worker: *workspace
-  scheduler: *workspace
+  scheduler:
+    <<: *workspace
+    command: ["rqscheduler", "--url", "redis://workspace_cache:6379/12", "--interval", "30"]
+    depends_on: !override
+      workspace_cache:
+        condition: service_healthy
   frontend:
     image: ats-smart-frontend:workspace
     ports: !override ["127.0.0.1:8080:80"]

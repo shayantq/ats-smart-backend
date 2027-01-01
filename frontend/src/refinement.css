@@ -12,19 +12,6 @@
   --shadow: 0 1px 2px #0927200c, 0 3px 8px #09272004;
   --rail: 232px;
 }
-:root.dark {
-  --paper: 16 21 25;
-  --surface: #1b2329;
-  --wash: 22 29 34;
-  --nav: #141b20;
-  --ink: 237 244 244;
-  --muted: 171 191 194;
-  --rule: 47 61 68;
-  --control: #798b90;
-  --accent: #75e3cc;
-  --tint: #163c39;
-  --shadow: 0 1px 4px #0002;
-}
 .workspace,
 .auth-page {
   font-family: Vazirmatn, Tahoma, sans-serif;
@@ -359,8 +346,8 @@
   overflow-wrap: anywhere;
 }
 .dark .workspace [role="alert"]:not(:empty) {
-  background: #432428;
-  color: #ffcec8;
+  background: var(--error-bg);
+  color: var(--error-text);
 }
 .workspace .pool-panel,
 .workspace .pool-list,
@@ -860,16 +847,16 @@
   cursor: default;
 }
 .dark .pipeline-card[data-tone="1"] .person-mark {
-  background: #293951;
-  color: #c5d8ff;
+  background: var(--info-bg);
+  color: var(--info-text);
 }
 .dark .pipeline-card[data-tone="2"] .person-mark {
-  background: #47382d;
-  color: #ffdcba;
+  background: var(--warm);
+  color: var(--warn);
 }
 .dark .pipeline-card[data-tone="3"] .person-mark {
-  background: #283e45;
-  color: #d7e6ea;
+  background: var(--tint);
+  color: var(--accent);
 }
 .workspace .portal-title {
   margin-bottom: 18px;

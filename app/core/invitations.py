@@ -212,6 +212,7 @@ async def respond(db, user, token, action, referral_code=None):
         raise invalid()
     if action == "review":
         return dict(
+            job_id=row.job_id,
             title=job.title,
             organization=job.organization,
             description=job.description,

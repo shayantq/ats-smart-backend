@@ -161,8 +161,31 @@ export default function HRDashboard({
     }
   });
   const [mobile, setMobile] = useState(false);
+  const focusAfterNav = useRef(false);
+  const [closingNav, setClosingNav] = useState(false);
+  function dismissNav() {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setMobile(false);
+    } else {
+      setClosingNav(true);
+    }
+  }
   useEffect(() => {
-    if (!mobile) return;
+    if (!closingNav) return;
+    const timer = window.setTimeout(() => {
+      setMobile(false);
+      setClosingNav(false);
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [closingNav]);
+  useEffect(() => {
+    if (!mobile) {
+      if (focusAfterNav.current) {
+        document.getElementById("main-content")?.focus({ preventScroll: true });
+        focusAfterNav.current = false;
+      }
+      return;
+    }
     const resize = () => {
       if (window.innerWidth > 1100) setMobile(false);
     };
@@ -171,6 +194,7 @@ export default function HRDashboard({
   }, [mobile]);
   const queryClient = useQueryClient();
   const { showToast } = useToast();
+  const [scopeReport, setScopeReport] = useState(false);
   const [chosen, setChosen] = useState("");
   const {
     data: jobs = [],
@@ -218,10 +242,14 @@ export default function HRDashboard({
     previousUnreadCount.current = unreadCount;
   }, [notificationsData, unreadCount, showToast]);
 
+  const lastPage = useRef({ path, pool });
   useEffect(() => {
-    setMobile(false);
+    if (!focusAfterNav.current) setMobile(false);
     document.title = (active?.label ?? "سامانه جذب") + " | ATS Smart";
-    document.getElementById("main-content")?.focus({ preventScroll: true });
+    if (lastPage.current.path !== path || lastPage.current.pool !== pool) {
+      document.getElementById("main-content")?.focus({ preventScroll: true });
+      lastPage.current = { path, pool };
+    }
     document.documentElement.scrollTop = 0;
   }, [path, pool, active?.label]);
   function toggle() {
@@ -239,12 +267,12 @@ export default function HRDashboard({
           <span>
             <Layers3 size={22} aria-hidden />
           </span>
-          <b dir="ltr">ATS Smart</b>
+          <div><b dir="ltr">ATS Smart</b><small>سامانه جذب و استخدام</small></div>
         </div>
         <nav aria-label="ناوبری اصلی">
           {[...new Set(routes.map((r) => r.group))].map((group) => (
-            <section key={group}>
-              <h2>{group}</h2>
+            <section key={group} data-personal={group === personal}>
+              <h2><span>{group}</span></h2>
               {routes
                 .filter(
                   (r) => r.group === group && r.path !== "/jobs/suggestions",
@@ -273,7 +301,12 @@ export default function HRDashboard({
                     }
                     key={p}
                     to={href(p)}
-                    onClick={() => setMobile(false)}
+                    onClick={(e) => {
+                      if (small && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
+                        focusAfterNav.current = true;
+                        dismissNav();
+                      }
+                    }}
                   >
                     <Icon aria-hidden size={19} />
                     <span>{label}</span>
@@ -289,6 +322,7 @@ export default function HRDashboard({
           <button
             className="nav-toggle"
             onClick={toggle}
+            aria-controls="workspace-rail"
             aria-label={mini ? "باز کردن نوار کناری" : "جمع کردن نوار کناری"}
             aria-expanded={!mini}
           >
@@ -323,16 +357,16 @@ export default function HRDashboard({
       </Suspense>
     );
   return (
-    <div dir="rtl" className={"workspace" + (mini ? " mini" : "")}>
+    <div dir="rtl" className={"workspace" + (mini ? " mini" : "")} data-nav-closing={closingNav || undefined}>
       <a href="#main-content" className="skip-work">
         رفتن به محتوای اصلی
       </a>
-      <aside className="rail">{sidebar(false)}</aside>
+      <aside className="rail" id="workspace-rail">{sidebar(false)}</aside>
       {mobile && (
         <Dialog
           title="بخش‌های سامانه"
           className="nav-sheet"
-          onClose={() => setMobile(false)}
+          onClose={dismissNav}
         >
           {sidebar(true)}
         </Dialog>
@@ -344,7 +378,7 @@ export default function HRDashboard({
             aria-label="باز کردن منو"
             aria-haspopup="dialog"
             aria-expanded={mobile}
-            onClick={() => setMobile(true)}
+            onClick={() => { setClosingNav(false); setMobile(true); }}
           >
             <Bars size={20} />
           </Button>
@@ -395,12 +429,13 @@ export default function HRDashboard({
         <main id="main-content" tabIndex={-1}>
           {active && manager && withJob && (
             <div className="page-heading" data-job={path==="/jobs"||path==="/jobs/suggestions"}>
-              <h1 className={path==="/jobs"||path==="/jobs/suggestions"?"sr-only":undefined}>{active.label}</h1>
+              {path === "/reports" ? <div className="report-title"><h1>{active.label}</h1><p>نمای کلی عملکرد جذب و استخدام</p></div> : <h1 className={path==="/jobs"||path==="/jobs/suggestions"?"sr-only":undefined}>{active.label}</h1>}
               {isError ? (
                 <Problem retry={() => void refetch()}>
                   دریافت آگهی‌ها ممکن نشد.
                 </Problem>
               ) : (
+                <div className={path === "/reports" ? "report-scope" : "job-control"}>
                 <label className="job-picker">
                   <BriefcaseBusiness aria-hidden size={18} />
                   <span className="sr-only">آگهی شغلی</span>
@@ -426,6 +461,8 @@ export default function HRDashboard({
                     ))}
                   </select>
                 </label>
+                {path === "/reports" && activeJobId && <label className="report-check"><input type="checkbox" checked={scopeReport} onChange={e=>setScopeReport(e.target.checked)}/>فقط برای آگهی انتخاب‌شده در بالای صفحه</label>}
+                </div>
               )}
               {path === "/jobs" && (
                 <Link className="ui-button primary" to="/jobs/new">
@@ -496,7 +533,7 @@ export default function HRDashboard({
                       />
                     )}
                     {path === "/reports" && (
-                      <AnalyticsDashboard jobId={activeJobId} />
+                      <AnalyticsDashboard jobId={scopeReport ? activeJobId : undefined} />
                     )}
                     {active.path === "/talent/pools" && (
                       <TalentPools poolId={pool} scope={scope} jobs={jobs} />

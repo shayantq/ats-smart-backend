@@ -8,6 +8,6 @@
   document.documentElement.classList.toggle('dark', effective === 'dark');
   document.documentElement.dataset.themePreference = preference;
   document.documentElement.style.colorScheme = effective;
-  document.documentElement.style.backgroundColor = effective === 'dark' ? '#121822' : '#fcfcfa';
-  document.documentElement.style.color = effective === 'dark' ? '#e2e8f0' : '#202936';
+  document.documentElement.style.backgroundColor = effective === 'dark' ? 'rgb(var(--paper, 48 52 59))' : '#fcfcfa';
+  document.documentElement.style.color = effective === 'dark' ? 'rgb(var(--ink, 242 244 247))' : '#202936';
 })();

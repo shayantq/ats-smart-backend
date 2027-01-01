@@ -38,16 +38,22 @@ export function subscribeToken(notify: () => void) {
   };
 }
 
+let isolated=false;
+let transient:string|null=null;
 export function getToken(): string | null {
-  return localStorage.getItem(TOKEN_STORAGE_KEY);
+  try{return isolated?transient:localStorage.getItem(TOKEN_STORAGE_KEY)}
+  catch{isolated=true;return transient}
 }
 
 export function setToken(token: string): void {
-  localStorage.setItem(TOKEN_STORAGE_KEY, token);
+  try{if(!isolated)localStorage.setItem(TOKEN_STORAGE_KEY, token)}
+  catch{isolated=true}
+  if(isolated)transient=token;
   window.dispatchEvent(new Event(TOKEN_CHANGED));
 }
 
 export function clearToken(): void {
-  localStorage.removeItem(TOKEN_STORAGE_KEY);
+  transient=null;
+  try{localStorage.removeItem(TOKEN_STORAGE_KEY)}catch{isolated=true}
   window.dispatchEvent(new Event(TOKEN_CHANGED));
 }

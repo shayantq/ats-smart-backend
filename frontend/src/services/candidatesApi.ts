@@ -1,3 +1,4 @@
+import {checkedHint} from "./referralHint";
 /**
  * فراخوانی اندپوینت‌های بک‌اند مربوط به پورتال کارجو:
  * - GET/PUT /api/v1/candidates/me                          پروفایل شخصی
@@ -68,6 +69,15 @@ export async function uploadResume({ jobId, file,referralCode }: UploadResumePay
   const formData = new FormData();
   formData.append("job_id", jobId);
   formData.append("file", file);
-  if(referralCode)formData.append("referral_code",referralCode);
+  const hint=referralCode?await checkedHint(jobId,referralCode).catch(()=>undefined):undefined;
+  if(hint)formData.append("referral_code",hint.code);
   return apiUploadFile<ResumeUploadResult>("/resumes/upload", formData);
+}
+
+export async function checkRecordedUpload(job:string,file:File){
+ const digest=await crypto.subtle.digest("SHA-256",await file.arrayBuffer());
+ const body=new FormData();
+ body.append("job_id",job);
+ body.append("digest",Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,"0")).join(""));
+ return apiUploadFile<{recorded:boolean;queue_unavailable?:boolean;message?:string}>("/resumes/submission-status/",body);
 }

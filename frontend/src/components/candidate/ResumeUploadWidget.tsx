@@ -1,10 +1,19 @@
 import { useRef, useState, type DragEvent } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { fetchActiveJobs } from "../../services/jobsApi";
-import { uploadResume } from "../../services/candidatesApi";
+import {
+  checkRecordedUpload,
+  uploadResume,
+} from "../../services/candidatesApi";
 import { useToast } from "../../context/ToastContext";
 import { ApiError, apiRequest } from "../../services/apiClient";
-import { forgetReferral, referralHint } from "../../services/referralHint";
+import {
+  activeJob,
+  checkedHint,
+  chooseJob,
+  forgetReferral,
+  referralHint,
+} from "../../services/referralHint";
 import { useAppSelector } from "../../store/hooks";
 
 const ALLOWED_EXTENSIONS = [".pdf", ".docx"];
@@ -13,8 +22,9 @@ export default function ResumeUploadWidget() {
   const { showToast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [selectedJobId, setSelectedJobId] = useState(referralHint()?.job || "");
-  const [code, setCode] = useState(referralHint()?.code || "");
+  const [selectedJobId, setSelectedJobId] = useState(() => activeJob() || "");
+  const manualCode = useRef(false);
+  const [code, setCode] = useState(() => referralHint()?.code || "");
   const [notice, setNotice] = useState("");
   const account = useAppSelector((s) => s.auth.user);
   const confirmed = useQuery({
@@ -28,11 +38,23 @@ export default function ResumeUploadWidget() {
     (item) => item.job_id === selectedJobId,
   );
   const verify = useMutation({
-    mutationFn: () =>
-      apiRequest("/referrals/signup/", {
+    mutationFn: async () => {
+      const hint =
+        manualCode.current || referralHint(selectedJobId)?.code === code.trim()
+          ? await checkedHint(selectedJobId, code.trim())
+          : undefined;
+      if (!hint) throw new Error("invalid");
+      return apiRequest("/referrals/signup/", {
         method: "POST",
-        body: JSON.stringify({ email: account?.email, code: code.trim() }),
-      }),
+        body: JSON.stringify({
+          email: account?.email,
+          code: hint.code,
+          job_id: hint.job,
+          tenant_id: hint.tenant,
+          visit_id: hint.visit,
+        }),
+      });
+    },
     onSuccess: () =>
       setNotice(
         "قبل از ارسال رزومه، دعوت ایمیلی را تأیید و وضعیت را تازه کنید.",
@@ -50,14 +72,33 @@ export default function ResumeUploadWidget() {
   // در حالت "در حال ارسال" می‌رود و بلافاصله بعد از پاسخ سرور، Toast موفقیت نشان داده می‌شود.
   const uploadMutation = useMutation({
     mutationFn: uploadResume,
-    onSuccess: (result) => {
-      showToast(result.message || "رزومه شما با موفقیت دریافت شد.", "success");
+    onSuccess: (result, submitted) => {
+      forgetReferral(submitted.jobId);
+      showToast(result.message || "رزومه دریافت شد.", "success");
       setNotice("");
-      if (referralHint()?.job === selectedJobId) forgetReferral();
       setCode("");
       setSelectedFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = "";
     },
-    onError: (error) => {
+    onError: async (error, submitted) => {
+      if (!(error instanceof ApiError) || error.status >= 500) {
+        const receipt = await checkRecordedUpload(
+          submitted.jobId,
+          submitted.file,
+        ).catch(() => undefined);
+        if (receipt?.recorded) {
+          forgetReferral(submitted.jobId);
+          setCode("");
+          setSelectedFile(null);
+          if (fileInputRef.current) fileInputRef.current.value = "";
+          setNotice(
+            (receipt.queue_unavailable
+              ? "درخواست ثبت شد، اما صف تحلیل موقتاً در دسترس نیست. "
+              : "ثبت درخواست تأیید شد. ") + (receipt.message ?? ""),
+          );
+          return;
+        }
+      }
       const message =
         error instanceof ApiError
           ? error.message
@@ -89,11 +130,14 @@ export default function ResumeUploadWidget() {
   }
 
   function handleSubmit() {
-    if (!selectedFile || !selectedJobId) return;
+    if (!selectedFile || !selectedJobId || uploadMutation.isPending) return;
     uploadMutation.mutate({
       jobId: selectedJobId,
       file: selectedFile,
-      ...(code.trim() ? { referralCode: code.trim() } : {}),
+      ...(code.trim() &&
+      (manualCode.current || referralHint(selectedJobId)?.code === code.trim())
+        ? { referralCode: code.trim() }
+        : {}),
     });
   }
 
@@ -104,14 +148,15 @@ export default function ResumeUploadWidget() {
       <label className="mb-3 block text-caption font-medium text-muted">
         آگهی شغلی مقصد
         <select
+          disabled={uploadMutation.isPending || verify.isPending}
           value={selectedJobId}
           onChange={(event) => {
             const id = event.target.value;
             setSelectedJobId(id);
             setNotice("");
-            setCode(
-              id === referralHint()?.job ? referralHint()?.code || "" : "",
-            );
+            manualCode.current = false;
+            chooseJob(id);
+            setCode(referralHint(id)?.code ?? "");
           }}
           className="candidate-field mt-2"
         >
@@ -130,9 +175,11 @@ export default function ResumeUploadWidget() {
           <input
             dir="ltr"
             className="candidate-field mt-1"
+            disabled={uploadMutation.isPending || verify.isPending}
             value={code}
             maxLength={22}
             onChange={(e) => {
+              manualCode.current = true;
               setCode(e.target.value);
               setNotice("");
             }}
@@ -152,7 +199,7 @@ export default function ResumeUploadWidget() {
           <button
             type="button"
             className="source-link"
-            disabled={verify.isPending}
+            disabled={verify.isPending || uploadMutation.isPending}
             onClick={() => verify.mutate()}
           >
             دریافت تأییدیه معرفی
@@ -208,7 +255,12 @@ export default function ResumeUploadWidget() {
 
       <button
         onClick={handleSubmit}
-        disabled={!selectedFile || !selectedJobId || uploadMutation.isPending}
+        disabled={
+          !selectedFile ||
+          !selectedJobId ||
+          uploadMutation.isPending ||
+          verify.isPending
+        }
         className="mt-3 w-full rounded-md bg-ink dark:bg-slate-700 px-4 py-2 text-sm font-semibold text-white dark:text-slate-100 transition-colors hover:bg-slate-700 dark:hover:bg-slate-700 disabled:cursor-not-allowed disabled:bg-slate-300 dark:disabled:bg-slate-700"
       >
         {uploadMutation.isPending ? "در حال ارسال..." : "ارسال رزومه"}

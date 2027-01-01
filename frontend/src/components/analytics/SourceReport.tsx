@@ -1,3 +1,4 @@
+import { Filter, RefreshCcw, CalendarDays, Inbox } from "lucide-react";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAppSelector } from "../../store/hooks";
@@ -31,9 +32,17 @@ export default function SourceReport({ jobId }: { jobId?: string }) {
   if (!allowed) return null;
   const linked = report.data?.items.find(row => row.source === "linkedin");
   return (
-    <section dir="rtl" aria-label="عملکرد منابع جذب" className="editorial-panel min-w-0 space-y-4 text-sm">
-      <h2 className="text-heading">عملکرد منابع جذب</h2>
-      <div className="flex flex-wrap items-end gap-3">
+    <section dir="rtl" aria-label="عملکرد منابع جذب" className="editorial-panel source-report min-w-0 text-sm">
+      <header>
+        <div>
+          <h2><Filter size={16} aria-hidden />عملکرد منابع جذب</h2>
+          {!invalid && !report.isError && report.data && <p><CalendarDays size={14} aria-hidden />از <bdi>{report.data.start}</bdi> تا <bdi>{report.data.end}</bdi> به وقت جهانی</p>}
+        </div>
+        <button className="source-action" disabled={invalid || report.isFetching} onClick={() => void report.refetch()}>
+          <RefreshCcw size={15} aria-hidden />به‌روزرسانی منابع
+        </button>
+      </header>
+      <div className="report-filters">
         {(["start", "end"] as const).map(key => (
           <label key={key} className="grid gap-1">{key === "start" ? "از تاریخ" : "تا تاریخ"}
             <input type="date" className={field} value={filters[key]}
@@ -55,16 +64,14 @@ export default function SourceReport({ jobId }: { jobId?: string }) {
           </select>
         </label>
         {list.isError && <button className="source-link" onClick={() => void list.refetch()}>دریافت دوباره استخرها</button>}
-        <button className="source-action" disabled={invalid || report.isFetching} onClick={() => void report.refetch()}>
-          به‌روزرسانی منابع
-        </button>
+
       </div>
       {invalid ? <p role="alert">تاریخ شروع باید پیش از پایان یا برابر آن باشد.</p>
         : report.isError ? <p role="alert">دریافت گزارش منابع جذب ممکن نشد.</p>
         : !report.data ? <p role="status">در حال دریافت آمار منابع…</p>
         : <>
-          <p>از <bdi>{report.data.start}</bdi> تا <bdi>{report.data.end}</bdi> به وقت جهانی</p>
-          {!report.data.items.length ? <p>برای این فیلترها داده‌ای وجود ندارد.</p> : <>
+
+          {!report.data.items.length ? <p className="report-empty" role="status"><Inbox size={18} aria-hidden />برای این فیلترها داده‌ای وجود ندارد.</p> : <>
             <Insights key={scope + JSON.stringify(params) + report.dataUpdatedAt} scope={scope} report={report.data}
               filters={{ ...params, start: report.data.start, end: report.data.end }} channels={channels} />
             <h3 className="font-bold">جزئیات به تفکیک منبع</h3>

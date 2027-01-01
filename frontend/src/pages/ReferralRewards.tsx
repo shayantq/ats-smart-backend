@@ -1,17 +1,25 @@
 import { WalletCards } from "lucide-react";
 import { EmptyState } from "../components/WorkspaceUI";
-import { useState, useRef } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useState, useRef, useEffect } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest, ApiError } from "../services/apiClient";
 
 type Money = { amount: string; currency: string };
-type Action = { action: string; reason?: string; at: string; actor: string };
+type Action = {
+  operation_id: string;
+  action: string;
+  reason?: string;
+  at: string;
+  actor: string;
+};
 type Reward = Money & {
   referral_id: string;
   own: boolean;
   state: string;
   employee_id?: string;
+  employee?: string;
   application_id?: string;
+  action_count: number;
   checking: boolean;
   ready: boolean;
   approved_by_me: boolean;
@@ -31,6 +39,7 @@ type Data = {
 type Score = {
   own: boolean;
   employee_id?: string;
+  employee?: string;
   position: number;
   hires: number;
   referrals: number;
@@ -70,25 +79,77 @@ function Cash({ amount, currency }: Money) {
     </bdi>
   );
 }
+export function ReferralDate({ name }: { name: "start" | "end" }) {
+  const field = useRef<HTMLInputElement>(null);
+  const [iso, setIso] = useState("");
+  useEffect(() => {
+    const form = field.current?.form;
+    const clear = () => setIso("");
+    form?.addEventListener("reset", clear);
+    return () => form?.removeEventListener("reset", clear);
+  }, []);
+  return (
+    <>
+      <input ref={field} name={name} className="candidate-field" type="date" dir="ltr"
+        onChange={(event) => setIso(event.currentTarget.value)} />
+      <small aria-live="polite">
+        {iso ? new Date(iso + "T00:00:00Z").toLocaleDateString("fa-IR-u-ca-persian", {
+          timeZone: "UTC", dateStyle: "long",
+        }) : "ورود تاریخ میلادی"}
+      </small>
+    </>
+  );
+}
+
 export function Board({ scope }: { scope: string }) {
+  const [dates, setDates] = useState("");
   const q = useQuery({
-    queryKey: ["ref-board", scope],
-    queryFn: () => apiRequest<Score[]>("/referrals/leaderboard/"),
+    queryKey: ["ref-board", scope, dates],
+    queryFn: ({ signal }) =>
+      apiRequest<Score[]>("/referrals/leaderboard/?" + dates, { signal }),
+    gcTime: 0,
+    refetchInterval: 30000,
     retry: false,
   });
   const rows = q.data || [];
   return (
     <section className={box}>
       <h2 className="text-lg font-bold">نتیجهٔ معرفی‌های سازمان</h2>
-      <p>
-        همهٔ دوره‌ها · رتبه بر پایهٔ تعداد استخدام و سپس تعداد معرفی معتبر است.
-        رتبه‌های مساوی مشترک‌اند. ده رتبهٔ برتر و جایگاه شما نمایش داده می‌شود.
+      <form
+        className="ra-filters"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const params = new URLSearchParams();
+          new FormData(e.currentTarget).forEach((v, k) => {
+            if (v) params.set(k, String(v));
+          });
+          setDates(params.toString());
+        }}
+        onReset={() => setDates("")}
+      >
+        <label>
+          معرفی از (UTC)
+          <ReferralDate name="start" />
+        </label>
+        <label>
+          تا پایان (UTC)
+          <ReferralDate name="end" />
+        </label>
+        <button className="source-action">نمایش رتبه‌ها</button>
+        <button type="reset" className="source-link">
+          همهٔ دوره‌ها
+        </button>
+      </form>
+      <p className="text-sm text-muted">
+        ملاک بازه، تاریخ معرفی است. رتبه بر پایهٔ تعداد استخدام و سپس تعداد
+        معرفی معتبر است. رتبه‌های مساوی مشترک‌اند. ده رتبهٔ برتر و جایگاه شما
+        نمایش داده می‌شود.
       </p>
       {q.isPending ? (
         <p role="status">در حال دریافت…</p>
       ) : q.isError ? (
         <button className="source-link" onClick={() => q.refetch()}>
-          تلاش دوباره
+          بازه و اتصال را بررسی کنید · تلاش دوباره
         </button>
       ) : !rows.length ? (
         <p>هنوز معرفی معتبری ثبت نشده است.</p>
@@ -104,7 +165,7 @@ export function Board({ scope }: { scope: string }) {
             aria-label="جدول رتبه‌بندی معرفی"
             tabIndex={0}
           >
-            <table className="w-full text-right text-sm">
+            <table className="ra-board w-full text-right text-sm">
               <caption className="sr-only">
                 رتبه‌بندی بر پایهٔ استخدام و معرفی معتبر
               </caption>
@@ -117,6 +178,7 @@ export function Board({ scope }: { scope: string }) {
                     "استخدام",
                     "پایان بدون استخدام",
                     "در جریان",
+                    "نرخ استخدام",
                   ].map((t) => (
                     <th key={t} scope="col" className="p-3">
                       {t}
@@ -132,14 +194,29 @@ export function Board({ scope }: { scope: string }) {
                       "border-t border-rule " + (r.own ? "font-bold" : "")
                     }
                   >
-                    <td className="p-3">{fa(r.position)}</td>
-                    <td>
-                      {r.own ? "شما" : r.employee_id?.slice(0, 8) || "همکار"}
+                    <td data-label="رتبه" className="p-3">
+                      {fa(r.position)}
                     </td>
-                    <td>{fa(r.referrals)}</td>
-                    <td>{fa(r.hires)}</td>
-                    <td>{fa(r.closed)}</td>
-                    <td>{fa(r.referrals - r.hires - r.closed)}</td>
+                    <td data-label="معرف">
+                      {r.own
+                        ? "شما"
+                        : r.employee || r.employee_id?.slice(0, 8) || "همکار"}
+                    </td>
+                    <td data-label="معرفی معتبر">{fa(r.referrals)}</td>
+                    <td data-label="استخدام">{fa(r.hires)}</td>
+                    <td data-label="پایان بدون استخدام">{fa(r.closed)}</td>
+                    <td data-label="در جریان">
+                      {fa(r.referrals - r.hires - r.closed)}
+                    </td>
+                    <td data-label="نرخ استخدام">
+                      {fa((100 * r.hires) / r.referrals)}٪
+                      <meter
+                        aria-label="نسبت استخدام به معرفی معتبر"
+                        min={0}
+                        max={r.referrals}
+                        value={r.hires}
+                      />
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -157,59 +234,181 @@ export default function ReferralRewards({ scope }: { scope: string }) {
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
-  const attempts = useRef(new Map<string, string>());
+  const client = useQueryClient();
+  type Review = {
+    r: Reward;
+    status: string;
+    payload: Record<string, FormDataEntryValue>;
+    op: string;
+    form: HTMLFormElement;
+  };
+  const [review, setReview] = useState<Review>();
+  const [uncertain, setUncertain] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  function prepare(r: Reward, status: string, form: HTMLFormElement) {
+    setReview({
+      r,
+      status,
+      form,
+      payload: Object.fromEntries(new FormData(form)),
+      op: crypto.randomUUID(),
+    });
+    setError("");
+    setNotice("");
+    dialog.current?.showModal();
+  }
   const query = useQuery({
     queryKey: ["ref-rewards", scope, state, page],
-    queryFn: () =>
+    gcTime: 0,
+    queryFn: ({ signal }) =>
       apiRequest<Data>(
         "/referrals/rewards/?offset=" +
           page * 50 +
           (state ? "&state=" + state : ""),
+        { signal },
       ),
     refetchInterval: (q) =>
       q.state.data?.items.some((r) => r.checking) ? 5000 : 30000,
     retry: false,
   });
   const data = query.data;
-  async function submit(r: Reward, status: string, form: HTMLFormElement) {
-    if (busy) return;
-    const payload = Object.fromEntries(new FormData(form));
-    const key = JSON.stringify([r.referral_id, status, payload]);
-    const op = attempts.current.get(key) || crypto.randomUUID();
-    attempts.current.set(key, op);
+  async function submit() {
+    if (!review || busy) return;
+    const { r, status, payload, op, form } = review;
     setBusy(true);
     setError("");
-    setNotice("");
     try {
-      await apiRequest("/referrals/" + r.referral_id + "/reward-status/", {
-        method: "PUT",
-        body: JSON.stringify({
-          ...payload,
-          status,
-          confirmed: true,
-          operation_id: op,
-        }),
-      });
-      attempts.current.delete(key);
+      let recorded = false;
+      if (uncertain) {
+        const latest = await query.refetch({ throwOnError: true });
+        const item = latest.data?.items.find(
+          (x) => x.referral_id === r.referral_id,
+        );
+        recorded = !!item?.actions?.some((a) => a.operation_id === op);
+        if (
+          item &&
+          !recorded &&
+          (item.state !== r.state || item.action_count !== r.action_count)
+        )
+          throw new ApiError(
+            "پرونده تغییر کرده است. سوابق را بررسی کنید.",
+            409,
+          );
+      }
+      if (!recorded)
+        await apiRequest("/referrals/" + r.referral_id + "/reward-status/", {
+          method: "PUT",
+          body: JSON.stringify({
+            ...payload,
+            status,
+            confirmed: true,
+            operation_id: op,
+            expected_state: r.state,
+            expected_actions: r.action_count,
+          }),
+        });
       form.reset();
+      dialog.current?.close();
+      setReview(undefined);
+      setUncertain(false);
       setNotice(
         status === "confirm"
           ? "تأیید اشتغال ثبت شد. نتیجهٔ بررسی خودکار نمایش داده می‌شود."
           : "عملیات ثبت شد.",
       );
-      await query.refetch();
-    } catch (e) {
-      setError(
-        e instanceof ApiError
-          ? e.message
-          : "پاسخ قطعی دریافت نشد. وضعیت را تازه کنید و پیش از تکرار بررسی کنید.",
+      await Promise.all(
+        ["ref-rewards", "ref-management", "personal-referrals"].map((prefix) =>
+          client.invalidateQueries({ queryKey: [prefix] }),
+        ),
       );
+    } catch (e) {
+      if (
+        e instanceof ApiError &&
+        e.status >= 400 &&
+        e.status < 500 &&
+        e.status !== 408
+      ) {
+        setError(e.message);
+        setUncertain(false);
+        setReview(undefined);
+        dialog.current?.close();
+        await query.refetch();
+      } else {
+        setUncertain(true);
+        setError(
+          "نتیجه نامشخص است. ابتدا سوابق را بررسی می‌کنیم و در صورت نیاز فقط همین درخواست را تکرار می‌کنیم.",
+        );
+      }
     } finally {
       setBusy(false);
     }
   }
   return (
     <section className="space-y-4">
+      <dialog
+        className="ra-dialog"
+        aria-labelledby="ra-review"
+        ref={dialog}
+        onCancel={(e) => {
+          if (busy) e.preventDefault();
+        }}
+        onClose={() => {
+          if (uncertain)
+            setError(
+              "نتیجه قطعی نیست. پیش از اقدام جدید سوابق را بازخوانی کنید.",
+            );
+          setReview(undefined);
+          setUncertain(false);
+        }}
+      >
+        {review && (
+          <>
+            <h2 id="ra-review" className="text-xl font-bold">
+              مرور نهایی · {command[review.status]}
+            </h2>
+            <p>
+              معرف <bdi>{review.r.employee}</bdi> · معرفی{" "}
+              <bdi>{review.r.referral_id.slice(0, 8)}</bdi>
+            </p>
+            <strong>
+              <Cash {...review.r} />
+            </strong>
+            {review.status === "paid" && (
+              <p>فقط ثبت سند است و وجهی منتقل نمی‌شود.</p>
+            )}
+            <p>
+              <bdi>
+                {String(
+                  review.payload.reference || review.payload.reason || "",
+                )}
+              </bdi>
+            </p>
+            {error && <p role="alert">{error}</p>}
+            <div className="flex flex-wrap gap-3">
+              <button
+                disabled={busy}
+                onClick={() => dialog.current?.close()}
+                className="source-link"
+              >
+                بازگشت
+              </button>
+              <button
+                disabled={busy}
+                onClick={() => void submit()}
+                className="source-action"
+              >
+                {busy
+                  ? "در حال بررسی…"
+                  : uncertain
+                    ? "بررسی و تکرار امن"
+                    : review.status === "paid"
+                      ? "ثبت پرداخت انجام‌شده"
+                      : "تأیید و ثبت"}
+              </button>
+            </div>
+          </>
+        )}
+      </dialog>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <label>
           وضعیت پاداش
@@ -236,7 +435,11 @@ export default function ReferralRewards({ scope }: { scope: string }) {
         </button>
       </div>
       {notice && <p role="status">{notice}</p>}
-      {error && <p role="alert">{error}</p>}
+      {error && !review && (
+        <p role="alert">
+          {uncertain ? "نتیجه هنوز قطعی نیست. سوابق را بازخوانی کنید." : error}
+        </p>
+      )}
       {query.isError ? (
         <p role="alert">دریافت پاداش‌ها ناموفق بود. دوباره تلاش کنید.</p>
       ) : !data ? (
@@ -247,20 +450,50 @@ export default function ReferralRewards({ scope }: { scope: string }) {
             گزارش مالی {data.manager || data.finance ? "سازمان" : "من"} · همهٔ
             وضعیت‌ها به تفکیک ارز
           </h2>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <p className="text-sm text-muted">
+            برای دیدن صف هر وضعیت در همهٔ ارزها، مبلغ آن را انتخاب کنید.
+          </p>
+          <div className="ra-totals">
             {data.totals.map((t) => (
-              <div key={t.currency + t.state} className={box}>
+              <button
+                type="button"
+                key={t.currency + t.state}
+                aria-pressed={state === t.state}
+                onClick={() => {
+                  filter(t.state);
+                  setPage(0);
+                }}
+              >
                 <p>
                   {label[t.state]} · {fa(t.count)} مورد
                 </p>
                 <strong className="text-xl">
                   <Cash amount={t.total} currency={t.currency} />
                 </strong>
-              </div>
+              </button>
             ))}
           </div>
           {!data.items.length && (
-            <EmptyState icon={WalletCards} title="پاداشی با این وضعیت پیدا نشد.">{state?<button className="ui-button" onClick={()=>{filter("");setPage(0)}}>نمایش همه وضعیت‌ها</button>:<p>با ثبت پاداش، مبلغ و وضعیت آن در این بخش نمایش داده می‌شود.</p>}</EmptyState>
+            <EmptyState
+              icon={WalletCards}
+              title="پاداشی با این وضعیت پیدا نشد."
+            >
+              {state ? (
+                <button
+                  className="ui-button"
+                  onClick={() => {
+                    filter("");
+                    setPage(0);
+                  }}
+                >
+                  نمایش همه وضعیت‌ها
+                </button>
+              ) : (
+                <p>
+                  با ثبت پاداش، مبلغ و وضعیت آن در این بخش نمایش داده می‌شود.
+                </p>
+              )}
+            </EmptyState>
           )}
           {data.items.map((r) => {
             const actions: string[] = [];
@@ -283,7 +516,7 @@ export default function ReferralRewards({ scope }: { scope: string }) {
               }
             }
             return (
-              <article className={box} key={r.referral_id}>
+              <article className={box+" ra-finance"} key={r.referral_id}>
                 <div className="flex flex-wrap justify-between gap-3">
                   <h3 className="font-bold">
                     معرفی <bdi>{r.referral_id.slice(0, 8)}</bdi> ·{" "}
@@ -293,23 +526,23 @@ export default function ReferralRewards({ scope }: { scope: string }) {
                     <Cash {...r} />
                   </strong>
                 </div>
-                <p>
+                <div className="ra-facts"><p>
                   استخدام {stamp(r.hired_at)} · سررسید {stamp(r.due_at)}
                 </p>
                 {r.employee_id && (
                   <p>
-                    معرف <bdi className="break-all">{r.employee_id}</bdi>
+                    معرف{" "}
+                    <bdi className="break-all">
+                      {r.employee || r.employee_id}
+                    </bdi>
                   </p>
                 )}
                 {r.application_id && (
-                  <p>
-                    درخواست شغلی{" "}
-                    <bdi className="break-all">{r.application_id}</bdi>
-                  </p>
+                  <details><summary>درخواست شغلی · <bdi>{r.application_id.slice(0,8)}</bdi></summary><bdi>{r.application_id}</bdi></details>
                 )}
                 {r.reference && (
                   <p>
-                    مرجع پرداخت <bdi>{r.reference}</bdi>
+                    مرجع پرداخت <bdi className="break-all">{r.reference}</bdi>
                   </p>
                 )}
                 {r.state === "pending" && (
@@ -321,7 +554,19 @@ export default function ReferralRewards({ scope }: { scope: string }) {
                         : "دورهٔ آزمایشی در جریان است"}
                   </p>
                 )}
-                <details>
+                {r.state === "paid" && data.finance && (
+                  <p className="ra-note">
+                    آخرین بررسی ·{" "}
+                    {command[
+                      r.actions?.find((a) =>
+                        ["disputed", "reconciled"].includes(a.action),
+                      )?.action || ""
+                    ] || "هنوز بررسی نشده"}
+                  </p>
+                )}
+                <details><summary>شناسه‌های کامل</summary><p>معرفی · <bdi>{r.referral_id}</bdi></p><p>معرف · <bdi>{r.employee_id}</bdi></p></details>
+                </div>
+                <details className="ra-trace">
                   <summary className="cursor-pointer">سوابق و تطبیق</summary>
                   {r.history.map((h) => (
                     <p key={h.state}>
@@ -347,14 +592,14 @@ export default function ReferralRewards({ scope }: { scope: string }) {
                       <form
                         onSubmit={(e) => {
                           e.preventDefault();
-                          void submit(r, x, e.currentTarget);
+                          prepare(r, x, e.currentTarget);
                         }}
                         className="mt-3 space-y-3"
                       >
                         {x === "paid" ? (
                           <label>
                             شناسهٔ مرجع پرداخت انجام‌شده
-                            <input
+                            <input autoComplete="off"
                               required
                               name="reference"
                               pattern={String.raw`[a-zA-Z0-9][a-zA-Z0-9._\/\-]{3,127}`}

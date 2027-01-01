@@ -1,3 +1,4 @@
+import { ListFilter as EmptyIcon } from "lucide-react";
 /**
  * کامپوننت نمودار قیف استخدام — مصرف‌کننده‌ی GET /api/v1/analytics/funnel.
  *
@@ -89,7 +90,8 @@ export default function RecruitmentFunnelChart({ stages }: RecruitmentFunnelChar
 
   if (isEmpty) {
     return (
-      <p className="rounded-lg border border-dashed border-slate-500 dark:border-slate-500 p-6 text-center text-sm text-slate-600 dark:text-slate-300">
+      <p className="chart-empty" role="status">
+        <EmptyIcon size={36} aria-hidden />
         هنوز هیچ درخواستی برای نمایش در قیف استخدام ثبت نشده است.
       </p>
     );

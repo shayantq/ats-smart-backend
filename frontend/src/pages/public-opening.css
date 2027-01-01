@@ -1,0 +1,229 @@
+.opening {
+  min-height: 100svh;
+  width: min(1120px, 92%);
+  margin: auto;
+  color: rgb(var(--ink));
+  font-size: 16px;
+  line-height: 1.95;
+  padding: 24px 0 64px;
+  overflow-wrap: anywhere;
+}
+.opening header,
+.opening header strong,
+.opening-company,
+.opening h2,
+.opening button,
+.opening-others a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.opening header,
+.opening-others a {
+  justify-content: space-between;
+}
+.opening header {
+  border-bottom: 1px solid rgb(var(--rule));
+  padding-bottom: 18px;
+  margin-bottom: 40px;
+}
+.opening header svg,
+.opening aside h2 svg {
+  color: var(--accent);
+}
+.opening :is(button, select, input, a) {
+  min-height: 46px;
+  min-width: 0;
+  border-radius: 10px;
+}
+.opening :is(button, input, a, select):focus-visible {
+  outline: 3px solid var(--focus, var(--accent));
+  outline-offset: 3px;
+}
+.opening article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(310px, 32%);
+  gap: clamp(24px, 5vw, 72px);
+  align-items: start;
+  margin-bottom: 28px;
+}
+.opening h1 {
+  font-size: clamp(26px, 3vw, 38px);
+  line-height: 1.55;
+  font-weight: 800;
+  margin: 8px 0 24px;
+}
+.opening h2 {
+  font-size: 18px;
+  font-weight: 750;
+  margin: 24px 0 8px;
+}
+.opening-company,
+.opening aside p {
+  color: rgb(var(--muted));
+  font-size: 14px;
+}
+.opening-welcome {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  background: var(--tint);
+  border-inline-start: 4px solid var(--accent);
+  border-radius: 12px;
+  padding: 16px 20px;
+  font-size: 15px;
+}
+.opening-welcome svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--accent);
+}
+.opening-welcome p {
+  font-size: 14px;
+  margin-top: 4px;
+}
+.opening-description {
+  white-space: pre-line;
+}
+.opening ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.opening li {
+  background: var(--surface, white);
+  border: 1px solid rgb(var(--rule));
+  border-radius: 8px;
+  padding: 4px 12px;
+  font-size: 14px;
+}
+.opening aside,
+.opening-others {
+  padding: 24px;
+  border: 1px solid rgb(var(--rule));
+  border-radius: 18px;
+  background: var(--surface, white);
+  box-shadow: var(--shadow);
+}
+.opening aside h2 {
+  margin: 0 0 16px;
+}
+.opening aside label {
+  font-weight: 600;
+  font-size: 14px;
+}
+.opening input,
+.opening header select {
+  background: var(--input, var(--surface, white));
+  border: 1px solid var(--control, #748185);
+  padding: 8px 12px;
+  color: inherit;
+}
+.opening input {
+  display: block;
+  width: 100%;
+  font-size: 16px;
+  margin: 6px 0 16px;
+  font-weight: 400;
+}
+.opening input::placeholder {
+  color: rgb(var(--muted));
+}
+.opening aside button {
+  width: 100%;
+  justify-content: center;
+}
+.opening aside .source-action {
+  background: var(--accent);
+  color: var(--on-accent, white);
+}
+.opening aside .source-action:hover {
+  background: var(--accent-hover, var(--accent));
+}
+.opening aside > :first-child:not(:last-child) {
+  padding-bottom: 20px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid rgb(var(--rule));
+}
+.opening-actions {
+  display: grid;
+  gap: 8px;
+}
+.opening-actions p {
+  margin-top: 6px;
+  font-size: 13px;
+  text-align: center;
+}
+.opening-warning {
+  background: var(--warm, #fff4dc);
+  color: var(--warn, #754009);
+  padding: 16px;
+  border-radius: 12px;
+  margin-bottom: 20px;
+}
+.opening-others {
+  margin-top: 16px;
+}
+.opening-others h2 {
+  margin-top: 0;
+}
+.opening-others a {
+  border-block-start: 1px solid rgb(var(--rule));
+  padding: 12px 4px;
+  color: var(--accent);
+}
+.opening-others a:hover {
+  text-decoration: underline;
+}
+@media (max-width: 830px) {
+  .opening article {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .opening header {
+    margin-bottom: 22px;
+  }
+  .opening {
+    max-width: 660px;
+    padding-top: 16px;
+  }
+  .opening aside {
+    padding: 20px;
+  }
+}
+@media (max-width: 480px) {
+  .opening {
+    font-size: 15px;
+  }
+  .opening header {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-bottom: 12px;
+  }
+  .opening-welcome {
+    gap: 8px;
+    padding: 12px;
+  }
+  .opening-welcome svg {
+    width: 19px;
+  }
+  .opening header label {
+    gap: 4px;
+  }
+  .opening header select {
+    padding: 4px;
+  }
+  .opening h1 {
+    margin-bottom: 16px;
+  }
+  .opening header strong {
+    gap: 6px;
+  }
+  .opening-welcome p {
+    font-size: 14px;
+  }
+}
+
+.opening .opening-company{font-weight:750;font-size:18px;gap:12px}
+.opening .opening-company svg{background:rgb(var(--wash));width:42px;height:42px;padding:9px;border-radius:12px}
+@media(min-width:960px){.opening article{grid-template-columns:minmax(0,1fr) minmax(340px,36%);gap:40px}}
+@media(max-width:620px){.opening header{margin-bottom:20px}.opening .opening-actions button{width:100%;justify-content:center}.opening aside{padding:16px}}

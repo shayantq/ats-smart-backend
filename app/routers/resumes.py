@@ -19,7 +19,7 @@ from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.candidate_utils import get_or_create_candidate_profile
-from app.core.referral_attribution import attribute, fingerprint, public_message, replay
+from app.core.referral_attribution import attribute, fingerprint, public_message, public_outcome, replay, upload_key
 from app.core.deps import get_current_user, require_roles
 from app.core.queue import enqueue_task
 from app.core.storage import get_storage_backend
@@ -139,6 +139,7 @@ async def upload_resume(
         return ResumeUploadResponse(
             application_id=old.application_id,
             status=old.current_status,
+            referral_status=public_outcome(old.reason),
             message="این درخواست قبلاً ثبت شده است. " + public_message(old.reason),
         )
     existing = await db.scalar(
@@ -223,9 +224,43 @@ async def upload_resume(
 
     return ResumeUploadResponse(
         application_id=application.id,
+        referral_status=public_outcome(reason),
         status=application.current_status,
         message=("رزومه با موفقیت آپلود شد و درخواست شما ثبت گردید. " + public_message(reason)).strip(),
     )
+
+
+@router.post("/submission-status/", dependencies=[Depends(require_roles("Candidate"))])
+async def submission_status(
+    job_id: uuid.UUID = Form(...),
+    digest: str = Form(..., pattern="^[0-9a-f]{64}$"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    key = upload_key(current_user.id, job_id, digest)
+    async with system_scope(db):
+        row = (
+            await db.execute(
+                text(
+                    """SELECT d.reason,r.processing_state->>'error_code' AS failure
+          FROM referral_replays x JOIN candidates c ON c.id=x.candidate_id AND c.user_id=:u
+          JOIN applications a ON a.id=x.application_id AND a.tenant_id=x.tenant_id
+            AND a.job_id=x.job_id AND a.candidate_id=x.candidate_id
+          JOIN resumes r ON r.id=a.resume_id AND r.tenant_id=x.tenant_id
+          LEFT JOIN referral_decisions d ON d.application_id=a.id AND d.tenant_id=a.tenant_id
+          WHERE x.job_id=:j AND x.nonce=:k AND x.fingerprint=:k"""
+                ),
+                dict(u=current_user.id, j=job_id, k=key),
+            )
+        ).one_or_none()
+        if not row:
+            return dict(recorded=False)
+        return dict(
+            recorded=True,
+            referral_status=public_outcome(row.reason),
+            queue_unavailable=row.failure == "queue_unavailable",
+            message=public_message(row.reason),
+        )
 
 
 @router.get(

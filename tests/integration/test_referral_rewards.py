@@ -125,6 +125,9 @@ async def test_payment(linked, monkeypatch):  # noqa:F811
     with pytest.raises(IntegrityError):
         await run("UPDATE referral_payments SET reference='oops'")
     await send("disputed", "f", reason="review")
+    with pytest.raises(HTTPException) as stale:
+        await send("reconciled", "f", reason="checked", expected_actions=0, expected_state="paid")
+    assert stale.value.status_code == 409
     await send("reconciled", "f", reason="checked")
     async with factory() as db:
         data = await rewards(db, actor("f"), 0, None)
@@ -134,6 +137,15 @@ async def test_payment(linked, monkeypatch):  # noqa:F811
         assert items[0]["application_id"] is None
         assert data["totals"] == [dict(currency="USD", state="paid", total=str(a["amount"]), count=1)]
         assert "REF-231" not in str(await rewards(db, actor("e"), 0, None))
+        from app.routers.referrals import tracking, summary
+
+        ledger = await tracking(db, actor("e"), reward="paid")
+        paid = ledger["items"][0]
+        assert paid["paid_at"] and paid["confirmed_at"] and paid["days"] == 0
+        assert "REF-231" not in str(ledger) and "checked" not in str(ledger)
+        assert (await summary(db, actor("e")))["totals"] == [
+            dict(currency=paid["currency"], amount=paid["amount"], count=1, state="paid")
+        ]
         assert not (await rewards(db, actor("other"), 0, None))["items"]
         board = await leaderboard(db, actor("e"))
         assert board[0]["hires"] == 1 and board[0]["employee_id"] is None
@@ -158,8 +170,14 @@ async def task_count(factory):
 
 @pytest.mark.parametrize("case", ["early", "race", "terminated", "revoked", "hr_revoked", "separation"])
 async def test_controls(linked, case):  # noqa:F811
+    from app.routers.referrals import tracking
+
     factory, a, run, _ = linked
     actor, send = await hire(linked, case == "early")
+    async with factory() as db:
+        record = (await tracking(db, actor("e")))["items"][0]
+        assert record["days"] == (3 if case == "early" else 0)
+        assert not record["confirmed_at"]
     if case == "early":
         with pytest.raises(HTTPException):
             await send("confirm")
@@ -173,6 +191,8 @@ async def test_controls(linked, case):  # noqa:F811
         await qualify(factory, a["t"], a["w"], op)
         assert await run("SELECT state FROM referral_rewards") == "pending"
         assert not await run("SELECT count(*) FROM referral_checks")
+        async with factory() as db:
+            assert not (await tracking(db, actor("e")))["items"][0]["confirmed_at"]
         await send("confirm", "admin")
         return
     await qualify(factory, a["t"], a["w"], op)
@@ -200,3 +220,88 @@ async def test_controls(linked, case):  # noqa:F811
     assert await run("SELECT count(*) FROM referral_payments") == int(
         await run("SELECT state='paid' FROM referral_rewards")
     )
+
+
+async def test_manager_feed(linked):  # noqa:F811
+    from datetime import date
+    from app.routers.referrals import management
+
+    factory, a, run, _ = linked
+    actor, send = await hire(linked)
+    async with factory() as db:
+        data = await management(db, actor("hr"), stage="hired", reward="pending")
+        assert data["stats"] == dict(total=1, hires=1, direct=0, rewarded=1)
+        item = data["items"][0]
+        assert item["progress"][-1]["state"] == "hired"
+        assert item["financial"][0]["state"] == "pending"
+        assert item["amount"] == "1234.5678"
+        assert not (await management(db, actor("other")))["items"]
+        assert not await leaderboard(db, actor("hr"), end=date(2000, 1, 1))
+        assert (await leaderboard(db, actor("hr")))[0]["employee"] == item["employee"]
+        for role in ("e", "f"):
+            with pytest.raises(HTTPException):
+                await management(db, actor(role))
+    await run(
+        """INSERT INTO referral_requests(tenant_id,actor,job_id,kind,state,created_at)
+             SELECT :t,:e,:j,'direct','expired',now()-n*interval '1 minute' FROM generate_series(1,10000) n"""
+    )
+    times = []
+    async with factory() as db:
+        for offset in range(0, 10000, 1000):
+            start = perf_counter()
+            result = await management(db, actor("hr"), search=item["employee"], job=a["j"], offset=offset, sort="first")
+            times.append((perf_counter() - start) * 1000)
+            assert result["stats"]["total"] == 10001 and len(result["items"]) == 50
+        assert not (await management(db, actor("hr"), offset=10001))["items"]
+    print("management 10k ms", sorted(round(x, 1) for x in times))
+
+
+async def test_report_volume(foundation):  # noqa:F811
+    """Exercise real read queries on synthetic snapshots, isolated from the write constraints."""
+    from datetime import date
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    factory, a, _ = foundation
+    manager = User(id=a["hr"], role="HR_Manager", tenant_id=a["t"])
+    async with factory.kw["bind"].connect() as connection, connection.begin():
+        async with AsyncSession(bind=connection, join_transaction_mode="create_savepoint") as db:
+            for statement in (
+                """CREATE TEMP TABLE referrals ON COMMIT DROP AS
+                SELECT gen_random_uuid() id, CAST(:t AS uuid) tenant_id, md5((i%100)::text)::uuid employee_id,
+                'hired'::text state, '2026-03-01 23:59:59+00'::timestamptz created_at, gen_random_uuid() application_id
+                FROM generate_series(1,10000) i""",
+                """CREATE TEMP TABLE referral_decisions ON COMMIT DROP AS
+                SELECT tenant_id,id referral_id,'verified'::text reason FROM referrals""",
+                """CREATE TEMP TABLE referral_rewards ON COMMIT DROP AS
+                SELECT gen_random_uuid() id,tenant_id,id referral_id,employee_id,'pending'::text state,
+                'EUR'::text currency,0.0123::numeric amount,created_at hired_at,created_at due_at,
+                NULL::uuid approved_by FROM referrals""",
+                """CREATE TEMP TABLE users ON COMMIT DROP AS
+                SELECT DISTINCT employee_id id,tenant_id,'Employee'::text role,true is_active,
+                NULL::timestamptz anonymized_at,'sample@example.org'::text email FROM referrals
+                UNION ALL SELECT CAST(:hr AS uuid),CAST(:t AS uuid),'HR_Manager',true,NULL,'hr@example.org'""",
+                "CREATE UNIQUE INDEX ON referrals(tenant_id,id)",
+                "CREATE UNIQUE INDEX ON users(tenant_id,id)",
+                "CREATE INDEX ON referral_rewards(tenant_id,due_at DESC,id)",
+                "ANALYZE pg_temp.referrals",
+                "ANALYZE pg_temp.users",
+                "ANALYZE pg_temp.referral_rewards",
+                "ANALYZE pg_temp.referral_decisions",
+            ):
+                await db.execute(text(statement), a)
+            day = date(2026, 3, 1)
+            assert not await leaderboard(db, manager, start=date(2026, 3, 2))
+            timings = []
+            for _ in range(6):
+                before = perf_counter()
+                board = await leaderboard(db, manager, start=day, end=day)
+                middle = perf_counter()
+                page = await rewards(db, manager, 0, "pending")
+                timings.append((round((middle - before) * 1000, 1), round((perf_counter() - middle) * 1000, 1)))
+                assert len(board) == 100 and all(
+                    r["position"] == 1 and r["hires"] == 100 and r["volume"] == 10000 for r in board
+                )
+                assert isinstance(page["items"], list)
+                assert page["more"] and len(page["items"]) == 50
+                assert page["totals"] == [dict(currency="EUR", state="pending", total="123.0000", count=10000)]
+            print("board_rewards_10k_ms", timings)

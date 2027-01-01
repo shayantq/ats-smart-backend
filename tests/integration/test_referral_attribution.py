@@ -334,6 +334,15 @@ async def test_queue_down_replay(team, client, db_session, make_user, monkeypatc
             files={"file": ("a.pdf", b"%PDF-sample", "application/pdf")},
         )
         assert response.status_code == 503
+    import hashlib
+
+    data = dict(job_id=j, digest=hashlib.sha256(b"%PDF-sample").hexdigest())
+    status = await client.post("/api/v1/resumes/submission-status/", headers=auth_headers(candidate), data=data)
+    assert status.json()["recorded"] and status.json()["queue_unavailable"]
+    assert status.json()["referral_status"] == "verified"
+    second = await make_user()
+    status = await client.post("/api/v1/resumes/submission-status/", headers=auth_headers(second), data=data)
+    assert status.json() == {"recorded": False}
     assert await db_session.scalar(text("SELECT count(*) FROM applications")) == 1
     assert await db_session.scalar(text("SELECT applications FROM referral_links")) == 1
     assert await db_session.scalar(text("SELECT count(*) FROM referral_events")) == 1

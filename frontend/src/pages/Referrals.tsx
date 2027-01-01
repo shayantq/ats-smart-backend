@@ -1,11 +1,14 @@
+import "./referralAdmin.css";
 import { Inbox } from "lucide-react";
-import { EmptyState, PdfPicker } from "../components/WorkspaceUI";
+import Opportunities from "./Opportunities";
+import PersonalReferrals from "./PersonalReferrals";
+import { EmptyState } from "../components/WorkspaceUI";
 import { useSearchParams } from "react-router-dom";
 import { useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest, ApiError } from "../services/apiClient";
 import { useAppSelector } from "../store/hooks";
-import ReferralRewards, { Board } from "./ReferralRewards";
+import ReferralRewards, { Board, ReferralDate } from "./ReferralRewards";
 
 type Terms = { amount: string; currency: string; probation_days: number };
 type Job = Terms & {
@@ -18,6 +21,7 @@ type Policy = Terms & {
   job_id?: string;
   title?: string;
   version: number;
+  created_at: string;
   seniority?: string;
   retired_at?: string;
 };
@@ -26,12 +30,20 @@ type Link = {
   code: string;
   job_id: string;
   title: string;
+  created_at: string;
+  status: "revoked" | "active" | "closed" | "expired";
   active: boolean;
   clicks: number;
   registrations: number;
   applications: number;
 };
+type EventRow = { at: string; state: string };
 type Entry = {
+  progress?: EventRow[];
+  financial?: EventRow[];
+  reward?: string;
+  amount?: string;
+  currency?: string;
   notices?:
     | { id: string; content: string; is_read: boolean; created_at: string }[]
     | null;
@@ -43,20 +55,12 @@ type Entry = {
   contact?: string;
   created_at: string;
   delivery?: string;
+  candidate_name?: string;
+  note?: string;
   has_resume?: boolean;
-};
-type Reward = Terms & {
-  id: string;
-  employee_id: string;
-  state: string;
-  due_at: string;
 };
 type Me = {
   capabilities: string[];
-  history: Entry[];
-  rewards: Reward[];
-  history_more: boolean;
-  rewards_more: boolean;
 };
 type People = {
   users: {
@@ -109,7 +113,7 @@ const names: Record<string, string> = {
 };
 const fa = (n: number) => n.toLocaleString("fa-IR");
 const day = (s: string) => new Date(s).toLocaleDateString("fa-IR");
-const money = (t: Terms) => {
+export const money = (t: Pick<Terms, "amount" | "currency">) => {
   const [whole, fraction] = t.amount.split(".");
   const value =
     whole.replace(/\B(?=(\d{3})+(?!\d))/g, "٬") +
@@ -138,71 +142,120 @@ const box = "source-box bg-[var(--surface)]";
 const row =
   "flex min-w-0 flex-wrap items-center justify-between gap-3 border-b border-rule py-4";
 const label = "block space-y-2 text-sm font-medium";
-const empty = <EmptyState icon={Inbox} title="هنوز موردی در این بخش ثبت نشده است."/>;
+const empty = (
+  <EmptyState icon={Inbox} title="هنوز موردی در این بخش ثبت نشده است." />
+);
+
+function revealSection(button: HTMLButtonElement | null) {
+  const bar = button?.parentElement;
+  if (!button || !bar || bar.scrollWidth <= bar.clientWidth) return;
+  const item = button.getBoundingClientRect();
+  const bounds = bar.getBoundingClientRect();
+  if (item.left < bounds.left || item.right > bounds.right) {
+    bar.scrollBy({ left: (item.left + item.right - bounds.left - bounds.right) / 2 });
+  }
+}
 
 export default function Referrals() {
   const user = useAppSelector((s) => s.auth.user)!;
   const manager = ["Admin", "HR_Manager"].includes(user.role);
   const admin = user.role === "Admin";
-  const [params,setParams]=useSearchParams();
-  const tab=(params.get("section") ?? (manager ? "manage" : user.role==="Finance"?"rewards":"jobs")) as Tab;
+  const [params, setParams] = useSearchParams();
+  const tab = (params.get("section") ??
+    (manager ? "manage" : user.role === "Finance" ? "rewards" : "jobs")) as Tab;
   const [offset, setOffset] = useState(0);
-  const [job, setJob] = useState("");
   const [editing, setEditing] = useState<Policy>();
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [filter, setFilter] = useState("");
+  const [expanded, setExpanded] = useState(false);
+  const [filters, setFilters] = useState("");
+  const ledger = tab === "history" || tab === "rewards";
   const query = useQuery({
-    queryKey: ["referrals", user.id, user.tenant_id, offset],
+    queryKey: [
+      "referrals",
+      user.id,
+      user.tenant_id,
+      user.role,
+      tab,
+      tab === "decisions" ? offset : 0,
+    ],
+    gcTime: 0,
     refetchInterval: 30000,
     retry: false,
     refetchOnWindowFocus: true,
-    queryFn: async () => {
-      const me = await api<Me>("me/?offset=" + offset);
+    queryFn: async ({ signal }) => {
+      const me = await apiRequest<Me>("/referrals/me/?capabilities_only=true", {
+        signal,
+      });
       const employee = me.capabilities.includes("employee");
-      const [jobs, links, policies, people, management, decisions] =
-        await Promise.all([
-          employee || manager ? api<Job[]>("jobs/") : [],
-          employee ? api<Link[]>("links/") : [],
-          manager ? api<Policy[]>("policies/") : [],
-          admin ? api<People>("staff/") : undefined,
-          manager
-            ? api<{ items: Entry[]; more: boolean }>(
-                "management/?offset=" + offset,
-              )
-            : undefined,
-          manager
-            ? api<{
-                items: {
-                  application_id: string;
-                  title: string;
-                  reason: string;
-                  competing: boolean;
-                  state?: string;
-                  milestones?: { stage: string; email: string; at: string }[];
-                  checked_at: string;
-                }[];
-                more: boolean;
-              }>("decisions/?offset=" + offset)
-            : undefined,
-        ]);
+      const minimal =
+        ledger &&
+        (employee ||
+          (tab === "rewards" &&
+            (manager || me.capabilities.includes("finance"))));
+      const [jobs, links, policies, people, decisions] = await Promise.all([
+        !minimal && (employee || manager) ? api<Job[]>("jobs/") : [],
+        !minimal && employee ? api<Link[]>("links/") : [],
+        !minimal && manager ? api<Policy[]>("policies/") : [],
+        !minimal && admin ? api<People>("staff/") : undefined,
+        !minimal && manager && tab === "decisions"
+          ? api<{
+              items: {
+                application_id: string;
+                title: string;
+                reason: string;
+                competing: boolean;
+                state?: string;
+                milestones?: { stage: string; email: string; at: string }[];
+                checked_at: string;
+              }[];
+              more: boolean;
+            }>("decisions/?offset=" + offset)
+          : undefined,
+      ]);
       return {
         me,
         jobs,
         links,
         policies,
         people,
-        management,
         employee,
         decisions,
       };
     },
   });
+  const list = useQuery({
+    queryKey: [
+      "ref-management",
+      user.tenant_id,
+      user.id,
+      user.role,
+      filters,
+      offset,
+    ],
+    enabled: manager && tab === "manage",
+    queryFn: ({ signal }) =>
+      apiRequest<{
+        items: Entry[];
+        more: boolean;
+        stats: {
+          total: number;
+          hires: number;
+          direct: number;
+          rewarded: number;
+        };
+      }>("/referrals/management/?offset=" + offset + "&" + filters, { signal }),
+    retry: false,
+    gcTime: 0,
+    refetchInterval: 30000,
+  });
+  const management = list.isError ? undefined : list.data;
   function go(next: Tab) {
-    setParams({section:next});
+    setParams({ section: next });
+    setFilters("");
+    setExpanded(false);
     setOffset(0);
-    setFilter("");
     setMessage("");
     setEditing(undefined);
     setError("");
@@ -222,7 +275,10 @@ export default function Referrals() {
       setEditing(undefined);
       setMessage(success);
       await query.refetch();
+      if (tab === "manage") await list.refetch();
     } catch (e) {
+      if (e instanceof ApiError && [404, 409].includes(e.status))
+        await query.refetch();
       setError(
         e instanceof ApiError
           ? e.message
@@ -236,21 +292,16 @@ export default function Referrals() {
     e.preventDefault();
     const form = e.currentTarget,
       data = new FormData(form);
-    if (visible === "direct") {
-      const file = data.get("resume");
-      if (file instanceof File && !file.name) data.delete("resume");
-      return act(
-        () => api("submit/", "POST", data),
-        "معرفی در انتظار تأیید کارجو است.",
-        form,
-      );
-    }
     if (visible === "staff")
       return act(
         () => api("staff/", "POST", Object.fromEntries(data)),
         "دعوت برای ارسال ثبت شد.",
         form,
       );
+    if (!/[1-9]/.test(String(data.get("amount")))) {
+      setError("مبلغ باید بیشتر از صفر باشد.");
+      return;
+    }
     const terms = {
       amount: data.get("amount"),
       currency: String(data.get("currency")).toUpperCase(),
@@ -289,7 +340,12 @@ export default function Referrals() {
     a.click();
     setTimeout(() => URL.revokeObjectURL(href), 30000);
   }
-  if (query.isError)
+  if (
+    query.isError &&
+    (!query.data ||
+      (query.error instanceof ApiError &&
+        [401, 403].includes(query.error.status)))
+  )
     return (
       <div role="alert">
         دریافت اطلاعات ممکن نشد.{" "}
@@ -299,8 +355,7 @@ export default function Referrals() {
       </div>
     );
   if (!query.data) return <p role="status">دریافت اطلاعات معرفی…</p>;
-  const { jobs, me, employee, policies, links, people, management, decisions } =
-    query.data;
+  const { jobs, me, employee, policies, links, people, decisions } = query.data;
   const tabs: Tab[] = [];
   if (manager) tabs.push("manage", "decisions", "policies");
   if (admin) tabs.push("staff");
@@ -308,9 +363,25 @@ export default function Referrals() {
   if (manager || me.capabilities.length) tabs.push("rewards");
   if (manager || employee) tabs.push("board");
   const scope =
-    user.id + ":" + user.tenant_id + ":" + me.capabilities.join(",");
+    user.id +
+    ":" +
+    user.tenant_id +
+    ":" +
+    user.role +
+    ":" +
+    me.capabilities.join(",");
   const visible = tabs.includes(tab) ? tab : tabs[0];
-  const entries = visible === "manage" ? management?.items || [] : me.history;
+  const latest = editing && policies.find((p) => p.id === editing.id);
+  const outdated =
+    editing &&
+    (!latest || latest.retired_at || latest.version !== editing.version);
+  const entries = management?.items || [];
+  const personal =
+    employee &&
+    (visible === "history" ||
+      (visible === "rewards" &&
+        !manager &&
+        !me.capabilities.includes("finance")));
   const active = links.filter((l) => l.active);
   const options = jobs.map((j) => (
     <option key={j.id} value={j.id}>
@@ -327,22 +398,31 @@ export default function Referrals() {
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold">{user.role==="Finance"?"مدیریت پاداش": "معرفی کارکنان"}</h1>
+          <h1 className="text-2xl font-bold">
+            {user.role === "Finance" ? "مدیریت پاداش" : "معرفی کارکنان"}
+          </h1>
           <p className="mt-1 text-sm text-muted">
             {manager
               ? "مدیریت معرفی‌ها، نسخه‌های پاداش و دسترسی سازمان"
-              : user.role==="Finance"?"بررسی پاداش‌ها و ثبت پرداخت تأییدشده":"فرصت‌های همکاری و وضعیت معرفی‌های شما"}
+              : user.role === "Finance"
+                ? "بررسی پاداش‌ها و ثبت پرداخت تأییدشده"
+                : "فرصت‌های همکاری و وضعیت معرفی‌های شما"}
           </p>
         </div>
-        <button
-          className="source-link"
-          disabled={busy || query.isFetching}
-          onClick={() => query.refetch()}
-        >
-          تازه‌سازی
-        </button>
+        {!personal && (
+          <button
+            className="source-link"
+            disabled={busy || query.isFetching}
+            onClick={() => {
+              void query.refetch();
+              if (visible === "manage") void list.refetch();
+            }}
+          >
+            تازه‌سازی
+          </button>
+        )}
       </div>
-      {employee && (
+      {employee && visible === "links" && (
         <div className="ref-counts grid grid-cols-2 gap-3 md:grid-cols-4">
           {[
             ["لینک فعال", active.length],
@@ -373,10 +453,15 @@ export default function Referrals() {
           مجوز فعالی ندارید. برای دریافت دسترسی با مدیر سازمان تماس بگیرید.
         </p>
       )}
-      <nav aria-label="بخش‌های معرفی" className="ref-nav" hidden={tabs.length<2}>
+      <nav
+        aria-label="بخش‌های معرفی"
+        className="ref-nav"
+        hidden={tabs.length < 2}
+      >
         {tabs.map((t) => (
           <button
             key={t}
+            ref={t === visible ? revealSection : undefined}
             aria-pressed={t === visible}
             disabled={busy}
             className={visible === t ? "source-action" : "source-link"}
@@ -386,6 +471,11 @@ export default function Referrals() {
           </button>
         ))}
       </nav>
+      {query.isError && (
+        <p role="alert">
+          تازه‌سازی ناموفق بود. اطلاعات نمایش‌داده‌شده ممکن است قدیمی باشد.
+        </p>
+      )}
       {message && (
         <p
           role="status"
@@ -400,247 +490,285 @@ export default function Referrals() {
         </p>
       )}
       <fieldset disabled={busy} className="min-w-0 space-y-4">
-        {visible === "jobs" && (
-          <>
-            <input
-              type="search"
-              aria-label="جست‌وجوی شغل"
-              className="candidate-field"
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              placeholder="جست‌وجوی فرصت‌های شغلی"
-            />
-            <div className="grid gap-4 md:grid-cols-2">
-              {jobs
-                .filter((j) =>
-                  j.title.toLowerCase().includes(filter.toLowerCase()),
-                )
-                .map((j) => (
-                  <article className={box} key={j.id}>
-                    <h2 className="text-lg font-bold">{j.title}</h2>
-                    <p>{j.required_seniority}</p>
-                    <p className="text-sm text-muted">
-                      {j.amount
-                        ? money(j) +
-                          " • " +
-                          fa(j.probation_days) +
-                          " روز دورهٔ آزمایشی"
-                        : "پاداش تعیین نشده است"}
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        className="source-action"
-                        onClick={() => {
-                          setJob(j.id);
-                          go("direct");
-                        }}
-                      >
-                        معرفی مستقیم
-                      </button>
-                      {active.some((l) => l.job_id === j.id) ? (
-                        <button
-                          className="source-link"
-                          onClick={() => go("links")}
-                        >
-                          مشاهدهٔ لینک
-                        </button>
-                      ) : (
-                        <button
-                          className="source-link"
-                          onClick={() =>
-                            act(async () => {
-                              await api("links/", "POST", { job_id: j.id });
-                              go("links");
-                            }, "لینک آمادهٔ اشتراک است.")
-                          }
-                        >
-                          ساخت لینک
-                        </button>
-                      )}
-                    </div>
-                  </article>
-                ))}
+        {(visible === "jobs" ||
+          visible === "links" ||
+          visible === "direct") && (
+          <Opportunities
+            key={scope + visible}
+            mode={visible}
+            jobs={jobs}
+            links={links}
+            refresh={() => query.refetch()}
+            closeDirect={() => go("jobs")}
+          />
+        )}
+        {personal && (
+          <PersonalReferrals
+            key={scope + visible}
+            scope={scope + user.role}
+            rewards={visible === "rewards"}
+            formatMoney={money}
+            labels={names}
+            refreshAccess={() => query.refetch()}
+          />
+        )}
+        {visible === "manage" && (
+          <section className="ra-stack" aria-label="مدیریت معرفی‌ها">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-bold text-lg">پرونده‌های معرفی</h2>
+              <button
+                type="button"
+                className="source-link ra-toggle"
+                aria-expanded={expanded}
+                aria-controls="admin-filters"
+                onClick={() => setExpanded(!expanded)}
+              >
+                {expanded
+                  ? "بستن فیلترها"
+                  : filters
+                    ? "تغییر فیلتر فعال"
+                    : "جست‌وجو و فیلتر"}
+              </button>
             </div>
-            {!jobs.some((j) =>
-              j.title.toLowerCase().includes(filter.toLowerCase()),
-            ) && empty}
-          </>
-        )}
-        {visible === "links" && (
-          <>
-            <p className="text-sm text-muted">
-              هر بار باز شدن معتبر یک بازدید است. فقط حساب جدید تأییدشده و
-              درخواست دارای انتساب قطعی، جداگانه شمرده می‌شوند.
-            </p>
-            {!links.length && empty}
-            {links.map((l) => {
-              const url = location.origin + "/#ref=" + l.code;
-              return (
-                <article className={box} key={l.id}>
-                  <h2 className="font-bold">
-                    {l.title} • {l.active ? "فعال" : "غیرفعال"}
-                  </h2>
-                  <p>
-                    بازدید {fa(l.clicks)} · ثبت‌نام {fa(l.registrations)} ·
-                    درخواست {fa(l.applications)}
-                  </p>
-                  {l.active && (
-                    <>
-                      <input
-                        aria-label="نشانی معرفی"
-                        className="candidate-field"
-                        readOnly
-                        dir="ltr"
-                        value={url}
-                        onFocus={(e) => e.target.select()}
-                      />
-                      <div className="flex flex-wrap gap-2">
-                        <button
-                          className="source-action"
-                          onClick={() =>
-                            act(
-                              () => navigator.clipboard.writeText(url),
-                              "نشانی کپی شد.",
-                            )
-                          }
-                        >
-                          کپی لینک
-                        </button>
-                        <button
-                          className="source-link"
-                          onClick={() =>
-                            confirm("لینک و دعوت‌های باز آن غیرفعال شوند؟") &&
-                            act(
-                              () => api("links/" + l.id + "/", "DELETE"),
-                              "لینک لغو شد.",
-                            )
-                          }
-                        >
-                          لغو لینک
-                        </button>
-                      </div>
-                    </>
-                  )}
-                </article>
-              );
-            })}
-          </>
-        )}
-        {visible === "direct" &&
-          (jobs.length ? (
-            <form className={box + " max-w-2xl"} onSubmit={submit}>
-              <label className={label}>
-                فرصت شغلی
-                <select
+            <form
+              id="admin-filters"
+              className={"ra-filters " + (expanded ? "" : "ra-compact")}
+              onSubmit={(e) => {
+                e.preventDefault();
+                const f = new FormData(e.currentTarget);
+                const params = new URLSearchParams();
+                f.forEach((v, k) => {
+                  if (v) params.set(k, String(v));
+                });
+                setOffset(0);
+                setFilters(params.toString());
+                setExpanded(false);
+              }}
+              onReset={() => {
+                setOffset(0);
+                setFilters("");
+              }}
+            >
+              <label>
+                جست‌وجو
+                <input
                   className="candidate-field"
-                  name="job_id"
-                  required
-                  defaultValue={job}
-                >
-                  <option value="">انتخاب کنید</option>
+                  name="search"
+                  type="search"
+                  maxLength={120}
+                  placeholder="ایمیل معرف، شغل یا شناسه"
+                />
+              </label>
+              <label>
+                فرصت شغلی
+                <select className="candidate-field" name="job">
+                  <option value="">همهٔ شغل‌ها</option>
                   {options}
                 </select>
               </label>
-              <label className={label}>
-                ایمیل کارجو
-                <input
-                  className="candidate-field"
-                  type="email"
-                  name="email"
-                  required
-                  dir="ltr"
-                />
+              <label>
+                مرحله
+                <select className="candidate-field" name="stage">
+                  <option value="">همهٔ مراحل</option>
+                  {[
+                    "pending",
+                    "accepted",
+                    "declined",
+                    "expired",
+                    "revoked",
+                    "attributed",
+                    "applied",
+                    "interview",
+                    "offer",
+                    "hired",
+                    "rejected",
+                    "void",
+                  ].map((k) => (
+                    <option key={k} value={k}>
+                      {names[k]}
+                    </option>
+                  ))}
+                </select>
               </label>
-              <PdfPicker label="رزومهٔ اختیاری (پی‌دی‌اف تا ۳ مگابایت)" name="resume" mb={3}/>
-              <label className="block">
-                <input
-                  type="checkbox"
-                  required
-                  name="permission"
-                  value="true"
-                />{" "}
-                برای ارسال اطلاعات و دعوت به این شغل از کارجو اجازه گرفته‌ام.
+              <label>
+                پاداش
+                <select name="reward" className="candidate-field">
+                  <option value="">همهٔ وضعیت‌ها</option>
+                  <option value="none">بدون پاداش</option>
+                  {["pending", "eligible", "approved", "paid", "cancelled"].map(
+                    (k) => (
+                      <option key={k} value={k}>
+                        {names[k]}
+                      </option>
+                    ),
+                  )}
+                </select>
               </label>
-              <p className="text-sm text-muted">
-                پیش از تأیید کارجو، رزومه در اختیار منابع انسانی قرار نمی‌گیرد.
-                دعوت تا ۷۲ ساعت معتبر است.
-              </p>
-              <button className="source-action">ارسال معرفی</button>
+              <label>
+                از تاریخ (UTC)
+                <ReferralDate name="start" />
+              </label>
+              <label>
+                تا تاریخ (UTC)
+                <ReferralDate name="end" />
+              </label>
+              <label>
+                ترتیب
+                <select name="sort" className="candidate-field">
+                  <option value="recent">جدیدترین</option>
+                  <option value="first">قدیمی‌ترین</option>
+                  <option value="employee">معرف</option>
+                  <option value="job">عنوان شغل</option>
+                </select>
+              </label>
+              <div className="flex items-center gap-2">
+                <button className="source-action">اعمال فیلتر</button>
+                <button className="source-link" type="reset">
+                  پاک کردن
+                </button>
+              </div>
             </form>
-          ) : (
-            empty
-          ))}
-        {(visible === "history" || visible === "manage") && (
-          <div>
-            {!entries.length && empty}
-            {entries.map((x) => (
-              <div className={row} key={x.id}>
-                <div>
-                  <strong>{x.title}</strong>
-                  {x.notices?.map((n) => (
-                    <div
-                      key={n.id}
-                      className="my-2 rounded-lg border border-rule p-3 text-sm"
-                    >
-                      <p className={n.is_read ? "text-muted" : "font-bold"}>
-                        {n.content}
-                      </p>
-                      <time dateTime={n.created_at}>
-                        {new Date(n.created_at).toLocaleString("fa-IR")}
-                      </time>
-                      {!n.is_read && (
-                        <button
-                          className="source-link mx-2"
-                          onClick={() =>
-                            act(
-                              () => api("notices/" + n.id + "/read/", "PUT"),
-                              "اعلان خوانده شد.",
-                            )
-                          }
-                        >
-                          علامت‌گذاری به‌عنوان خوانده‌شده
-                        </button>
-                      )}
+            {list.isError ? (
+              <p role="alert">
+                دریافت فهرست ممکن نشد. بازهٔ تاریخ و دسترسی را بررسی کنید.
+              </p>
+            ) : !management ? (
+              <p role="status">در حال دریافت…</p>
+            ) : (
+              <>
+                <dl className="ra-summary" aria-label="نتایج فیلترشده">
+                  {Object.entries({
+                    "دعوت مستقیم": management.stats.direct,
+                    "معرفی ثبت‌شده":
+                      management.stats.total - management.stats.direct,
+                    استخدام: management.stats.hires,
+                    "دارای پاداش": management.stats.rewarded,
+                  }).map(([k, v]) => (
+                    <div key={k}>
+                      <dt>{k}</dt>
+                      <dd>{fa(v)}</dd>
                     </div>
                   ))}
-                  {x.contact && (
-                    <p className="break-all">
-                      ایمیل کارجو <bdi>{x.contact}</bdi>
-                    </p>
-                  )}
-                  <p className="text-sm text-muted">
-                    {x.employee && <bdi>{x.employee} · </bdi>}
-                    {day(x.created_at)} ·{" "}
-                    {x.kind === "direct" ? "مستقیم" : "انتساب قطعی"} ·{" "}
-                    <bdi>{x.id.slice(0, 8)}</bdi>
-                  </p>
-                </div>
+                </dl>
+                <p className="text-sm text-muted">
+                  دعوت مستقیم و انتساب به درخواست شغلی دو رویداد جدا هستند.
+                  تعدادها بر اساس فیلتر فعلی است.
+                </p>
+                {!entries.length ? (
+                  empty
+                ) : (
+                  <div className="ra-panel">
+                    <div aria-hidden className="ra-line ra-heading">
+                      <span>شغل و معرف</span>
+                      <span>تاریخ ثبت</span>
+                      <span>مرحله</span>
+                      <span>پاداش</span>
+                    </div>
+                    {entries.map((x) => (
+                      <details className="ra-record" key={x.kind + x.id}>
+                        <summary className="ra-line">
+                          <span>
+                            <strong>{x.title}</strong>
+                            <small>
+                              <bdi>{x.employee}</bdi>
+                            </small>
+                          </span>
+                          <span>
+                            {day(x.created_at)}
+                            <small>
+                              {x.kind === "direct" ? "دعوت مستقیم" : "انتساب"}
+                            </small>
+                          </span>
+                          <span>{names[x.state] || "نامشخص"}</span>
+                          <span>
+                            {x.reward ? names[x.reward] : "بدون پاداش"}
+                            {x.currency && x.amount && (
+                              <small>
+                                {money({
+                                  currency: x.currency,
+                                  amount: x.amount,
+                                })}
+                              </small>
+                            )}
+                          </span>
+                        </summary>
+                        <div className="ra-detail">
+                          <p>
+                            شناسهٔ رکورد <bdi>{x.id}</bdi>
+                          </p>
+                          {x.delivery && (
+                            <p>ارسال دعوت · {names[x.delivery]}</p>
+                          )}
+                          {[x.progress, x.financial].map((events, i) =>
+                            events?.length ? (
+                              <div key={i}>
+                                <h3>{i ? "مسیر پاداش" : "مسیر استخدام"}</h3>
+                                <ol>
+                                  {events.map((event, j) => (
+                                    <li key={j}>
+                                      {names[event.state]} ·{" "}
+                                      {new Date(event.at).toLocaleString(
+                                        "fa-IR",
+                                      )}
+                                    </li>
+                                  ))}
+                                </ol>
+                              </div>
+                            ) : null,
+                          )}
+                          {x.contact && (
+                            <p>
+                              ایمیل کارجو <bdi>{x.contact}</bdi>
+                            </p>
+                          )}
+                          {x.candidate_name && (
+                            <p>
+                              نام اعلام‌شده توسط معرف{" "}
+                              <bdi>{x.candidate_name}</bdi>
+                            </p>
+                          )}
+                          {x.note && (
+                            <p>
+                              یادداشت معرف <bdi>{x.note}</bdi>
+                            </p>
+                          )}
+                          {x.has_resume && (
+                            <button
+                              className="source-link"
+                              onClick={() =>
+                                act(
+                                  () => download(x.id),
+                                  "رزومه برای دانلود آماده شد.",
+                                )
+                              }
+                            >
+                              دریافت رزومه
+                            </button>
+                          )}
+                          {x.state === "pending" && (
+                            <button
+                              className="source-link"
+                              onClick={() => cancel(x.id)}
+                            >
+                              لغو دعوت
+                            </button>
+                          )}
+                        </div>
+                      </details>
+                    ))}
+                  </div>
+                )}
                 <span>
-                  {names[x.state]}{" "}
-                  {x.delivery && x.state === "pending"
-                    ? "· " + names[x.delivery]
-                    : ""}
+                  صفحهٔ {fa(1 + offset / 50)} از{" "}
+                  {fa(Math.max(1, Math.ceil(management.stats.total / 50)))}
                 </span>
-                {x.state === "pending" && (
-                  <button className="source-link" onClick={() => cancel(x.id)}>
-                    لغو دعوت
-                  </button>
-                )}
-                {x.has_resume && (
-                  <button
-                    className="source-link"
-                    onClick={() =>
-                      act(() => download(x.id), "رزومه برای دانلود آماده شد.")
-                    }
-                  >
-                    دریافت رزومه
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
+              </>
+            )}
+          </section>
         )}
-        {visible === "rewards" && <ReferralRewards scope={scope} />}
+        {visible === "rewards" && !personal && (
+          <ReferralRewards scope={scope} />
+        )}
         {visible === "board" && <Board scope={scope} />}
         {visible === "decisions" && decisions && (
           <section className={box}>
@@ -679,7 +807,7 @@ export default function Referrals() {
             ))}
           </section>
         )}
-        {["manage", "decisions", "history"].includes(visible) && (
+        {["manage", "decisions"].includes(visible) && (
           <div className="flex gap-2">
             <button
               className="source-link"
@@ -692,13 +820,7 @@ export default function Referrals() {
               className="source-link"
               onClick={() => setOffset(offset + 50)}
               disabled={
-                !(visible === "decisions"
-                  ? decisions?.more
-                  : visible === "manage"
-                    ? management?.more
-                    : visible === "history"
-                      ? me.history_more
-                      : me.rewards_more)
+                !(visible === "decisions" ? decisions?.more : management?.more)
               }
             >
               بعدی
@@ -707,7 +829,11 @@ export default function Referrals() {
         )}
         {visible === "policies" && (
           <>
-            <form className={box} onSubmit={submit} key={editing?.id || "new"}>
+            <form
+              className={box}
+              onSubmit={submit}
+              key={editing ? editing.id + editing.version : "new"}
+            >
               <h2 className="font-bold">
                 {editing
                   ? "نسخهٔ جدید برای " + (editing.title || "سازمان")
@@ -744,6 +870,7 @@ export default function Referrals() {
                   <input
                     required
                     name="amount"
+                    title="مبلغ مثبت با ارقام انگلیسی و حداکثر چهار رقم اعشار"
                     className="candidate-field"
                     inputMode="decimal"
                     pattern="[0-9]{1,18}([.][0-9]{1,4})?"
@@ -755,6 +882,9 @@ export default function Referrals() {
                   <input
                     required
                     name="currency"
+                    title="کد سه‌حرفی مانند IRR یا USD"
+                    maxLength={3}
+                    dir="ltr"
                     className="candidate-field"
                     pattern="[a-zA-Z]{3}"
                     defaultValue={editing?.currency || "IRR"}
@@ -777,7 +907,29 @@ export default function Referrals() {
                 اولویت با شغل و ارشدیت دقیق، سپس شغل، ارشدیت و در پایان سیاست
                 عمومی است. تغییر نسخه روی معرفی‌های قبلی اثر ندارد.
               </p>
-              <button className="source-action">
+              {editing && (
+                <p className="ra-note">
+                  نسخهٔ مبنا {fa(editing.version)} · {money(editing)} ·{" "}
+                  {fa(editing.probation_days)} روز ·{" "}
+                  {editing.seniority || "همهٔ سطوح"}؛ برای تغییر دامنه، سیاست
+                  جدید بسازید.
+                </p>
+              )}
+              {outdated && (
+                <p role="alert">
+                  نسخه تغییر کرده یا بایگانی شده است.{" "}
+                  <button
+                    type="button"
+                    className="source-link"
+                    onClick={() =>
+                      setEditing(latest?.retired_at ? undefined : latest)
+                    }
+                  >
+                    بازخوانی نسخهٔ فعلی
+                  </button>
+                </p>
+              )}
+              <button className="source-action" disabled={!!outdated}>
                 {editing ? "ثبت نسخهٔ جدید" : "ثبت سیاست"}
               </button>
               {editing && (
@@ -807,12 +959,18 @@ export default function Referrals() {
                     <summary className="cursor-pointer">سوابق سیاست</summary>
                     {policies
                       .filter((x) => x.id === p.id)
-                      .map((x) => (
-                        <p key={x.version}>
-                          نسخهٔ {fa(x.version)} · {money(x)} ·{" "}
-                          {fa(x.probation_days)} روز
-                        </p>
-                      ))}
+                      .map((x, i, versions) => {
+                        const prev = versions[i + 1];
+                        return (
+                          <div key={x.version} className="ra-compare">
+                            {[prev,x].map(v=>v&&<div key={v.version} className="ra-note">
+                              <strong>{v===prev?"نسخهٔ قبل":"نسخهٔ "+fa(v.version)}</strong> · {day(v.created_at)}
+                              <p><bdi>{money(v)}</bdi></p>
+                              <p>دورهٔ آزمایشی · {fa(v.probation_days)} روز</p>
+                            </div>)}
+                          </div>
+                        );
+                      })}
                   </details>
                   {!p.retired_at && (
                     <div className="flex gap-2">

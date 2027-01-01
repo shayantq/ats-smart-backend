@@ -5,7 +5,7 @@
  */
 
 import { apiRequest } from "./apiClient";
-import { referralHint } from "./referralHint";
+import { checkedHint } from "./referralHint";
 import type { AuthUser } from "../store/slices/authSlice";
 
 interface LoginResponse {
@@ -35,9 +35,11 @@ export async function login(email: string, password: string): Promise<LoginRespo
  * برای کارجو الزامی است؛ زمان رضایت را سرور ثبت می‌کند.
  */
 export async function registerCandidate(email: string, password: string, dataConsent: boolean): Promise<void> {
+  const hint=await checkedHint().catch(()=>undefined);
   await apiRequest<unknown>("/auth/register", {
     method: "POST",
-    body: JSON.stringify({ email, password, role: "Candidate", data_consent: dataConsent,referral_code:referralHint()?.code }),
+    body: JSON.stringify({ email, password, role: "Candidate", data_consent: dataConsent,
+      referral_code:hint?.code,referral_job_id:hint?.job,referral_tenant_id:hint?.tenant }),
     auth: false,
   });
 }

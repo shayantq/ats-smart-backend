@@ -360,8 +360,8 @@
   border-radius: 10px;
 }
 .dark .cm-error {
-  background: #451e1e;
-  color: #ffd9d4;
+  background: var(--error-bg);
+  color: var(--error-text);
 }
 .cm-error button {
   margin-inline: 8px;

@@ -290,6 +290,7 @@ async def test_revocation_and_payment_cancellation_race(foundation):
 async def test_nonempty_downgrade_is_atomic(foundation):
     factory, a, run = foundation
     await run(ATTRIBUTE)
+    original_revision = await run("SELECT version_num FROM alembic_version")
     url = factory.kw["bind"].url.render_as_string(hide_password=False)
     proc = await asyncio.create_subprocess_exec(
         sys.executable,
@@ -303,7 +304,7 @@ async def test_nonempty_downgrade_is_atomic(foundation):
     _, err = await proc.communicate()
     assert proc.returncode != 0 and b"Referral data present" in err
     assert await run("SELECT count(*) FROM referrals") == 1
-    assert await run("SELECT version_num FROM alembic_version") == "c85410e89b7a"
+    assert await run("SELECT version_num FROM alembic_version") == original_revision
 
 
 async def test_real_hire_and_zero_probation(foundation):

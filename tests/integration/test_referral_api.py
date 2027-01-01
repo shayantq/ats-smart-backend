@@ -103,10 +103,16 @@ async def test_direct_and_private_files(team, db_session):
     with fitz.open() as pdf:
         getattr(pdf, "new_page")().insert_text((50, 50), "Synthetic resume")
         binary = pdf.tobytes()
+    form.update(candidate_name="کاربر آزمایشی", note="همکار سابق")
     rid = (await api("POST", "submit", e, data=form, files={"resume": ("cv.pdf", binary, "application/pdf")})).json()[
         "id"
     ]
     assert (await api("POST", "submit", e, data=form)).json()["id"] == rid
+    history = await api("GET", "personal/history", e)
+    assert history.status_code == 200 and history.json()["items"][0]["id"] == rid
+    assert not any(value in history.text for value in (form["note"], form["candidate_name"], form["email"]))
+    assert (await api("POST", "submit", e, data=dict(form, note="تغییر"))).status_code == 409
+    assert (await api("POST", "submit", e, data=dict(form, note="a" * 1001))).status_code == 422
     same = {"resume": ("same.pdf", binary, "application/pdf")}
     assert (await api("POST", "submit", e, data=form, files=same)).json()["id"] == rid
     with fitz.open() as pdf:
@@ -114,6 +120,8 @@ async def test_direct_and_private_files(team, db_session):
         different = {"resume": ("new.pdf", pdf.tobytes(), "application/pdf")}
     assert (await api("POST", "submit", e, data=form, files=different)).status_code == 409
     row = (await db_session.execute(text("SELECT * FROM referral_requests"))).one()
+    assert row.direct_details and form["note"] not in row.direct_details
+    assert "note" not in (await api("GET", "management", hr)).json()["items"][0]
     assert row.email != form["email"] and row.resume != base64.b64encode(binary).decode()
     path = "management/" + rid + "/resume"
     assert form["email"] not in (await api("GET", "management", hr)).text
@@ -128,6 +136,8 @@ async def test_direct_and_private_files(team, db_session):
     ).status_code == 200
     assert (await api("GET", path, other)).status_code == 404
     assert (await api("GET", path, e)).status_code == 403
+    item = (await api("GET", "management", hr)).json()["items"][0]
+    assert item["note"] == form["note"] and item["candidate_name"] == form["candidate_name"]
     assert base64.b64decode((await api("GET", path, hr)).json()["pdf"]) == binary
     assert (await api("GET", "management", hr)).json()["items"][0]["contact"] == form["email"]
     await db_session.execute(text("UPDATE users SET data_consent_at=NULL WHERE role='Candidate'"))
@@ -136,6 +146,34 @@ async def test_direct_and_private_files(team, db_session):
     assert (await api("GET", path, hr)).status_code == 404
     assert await db_session.scalar(text("SELECT count(*) FROM applications")) == 0
     assert form["email"] not in (await api("GET", "me", e)).text
+
+
+async def test_personal_ledger(team):
+    api, admin, e, f, hr, other, j = team
+    for actor in (f, hr, other):
+        for endpoint in ("personal/summary", "personal/history"):
+            assert (await api("GET", endpoint, actor)).status_code == 403
+    for i in range(17):
+        payload = dict(email=f"sample{i}@example.org", permission="true", job_id=j)
+        assert (await api("POST", "submit", e, data=payload)).status_code == 202
+    summary = (await api("GET", "personal/summary", e)).json()
+    assert summary["direct"] == 17 and summary["applications"] == 0
+
+    async def page(**params):
+        return (await api("GET", "personal/history", e, params=params)).json()
+
+    first = await page(q="back", stage="pending")
+    assert len(first["items"]) == 15
+    second = await page(cursor=first["next"])
+    assert len(second["items"]) == 2 and not second["next"]
+    assert len({x["id"] for x in first["items"] + second["items"]}) == 17
+    assert (await page(sort="oldest"))["items"][0] == second["items"][-1]
+    assert not (await page(q="%"))["items"]
+    assert not (await page(reward="paid"))["items"]
+    assert (await api("GET", "personal/history", e, params={"cursor": "broken"})).status_code == 422
+    await api("PUT", "grants", admin, json=dict(user_id=str(e.id), capability="employee", enabled=False))
+    assert (await api("GET", "personal/history", e)).status_code == 403
+    assert (await api("DELETE", "requests/" + first["items"][0]["id"], e)).status_code == 403
 
 
 async def test_policy_versions(team):
@@ -159,6 +197,25 @@ async def test_policy_versions(team):
     assert await amount() == "30"
     assert (await api("DELETE", path, hr, params=dict(version=2))).status_code == 200
     assert await amount() == "13.1234"
+
+
+async def test_concurrent_link_generation(foundation):  # noqa:F811
+    from app.models import User
+    from app.routers.referrals import JobLink, generate_link
+
+    factory, a, run = foundation
+    await run("UPDATE referral_links SET revoked_at=clock_timestamp() WHERE id=:l")
+
+    async def create():
+        async with factory() as db:
+            user = await db.get(User, a["e"])
+            assert user
+            return await generate_link(JobLink(job_id=a["j"]), db, user)
+
+    links = await asyncio.gather(*(create() for _ in range(12)))
+    assert len({(item["id"], item["code"]) for item in links}) == 1
+    assert links[0]["id"] != a["l"]
+    assert await run("SELECT count(*) FROM referral_links WHERE revoked_at IS NULL") == 1
 
 
 async def test_concurrent_requests_and_counts(foundation):  # noqa:F811
@@ -185,6 +242,33 @@ async def test_concurrent_requests_and_counts(foundation):  # noqa:F811
     await asyncio.gather(*(hit() for _ in range(300)))
     print("300 visits", perf_counter() - start)
     assert await run("SELECT clicks FROM referral_links") == 300
+    from uuid import uuid4
+
+    code.visit_id = uuid4()
+    await asyncio.gather(*(hit() for _ in range(16)))
+    assert await run("SELECT clicks FROM referral_links") == 301
+    assert await run("SELECT count(*) FROM referral_visits") == 1
+
+
+async def test_public_context(team, db_session):
+    from uuid import uuid4
+
+    api, admin, e, f, hr, other, job = team
+    code = (await api("POST", "links", e, json=dict(job_id=job))).json()["code"]
+    body = dict(code=code, visit_id=str(uuid4()), job_id=job)
+    assert (await api("POST", "visit", json=dict(body, job_id=str(uuid4())))).status_code == 404
+    assert (await api("POST", "visit", json=dict(body, tenant_id=str(other.tenant_id)))).status_code == 404
+    first = await api("POST", "visit", json=body)
+    assert first.status_code == 200 and str(e.id) not in first.text and e.email not in first.text
+    assert (await api("POST", "public-job", json=dict(job_id=job))).json()["title"] == first.json()["title"]
+    assert (await api("POST", "context", json=body)).json() == first.json()
+    assert (await api("POST", "visit", json=body)).json() == first.json()
+    assert (await api("GET", "links", e)).json()[0]["clicks"] == 1
+    await db_session.execute(text("UPDATE referral_visits SET valid_until=now()"))
+    await db_session.commit()
+    assert (await api("POST", "context", json=body)).status_code == 404
+    assert (await api("POST", "visit", json=body)).status_code == 404
+    assert (await api("GET", "links", e)).json()[0]["clicks"] == 1
 
 
 async def test_verified_candidate_and_decline(team, db_session, make_user):

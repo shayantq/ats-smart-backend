@@ -61,7 +61,7 @@ async def test_browser(sessions, tmp_path):  # noqa:F811
         admin = User(email="admin@example.org", password_hash=hash_password(password), role="Admin")
         db.add(admin)
         await db.flush()
-        org = Company(name="Synthetic", owner_id=admin.id)
+        org = Company(name="فناوری آفتاب", owner_id=admin.id)
         db.add(org)
         await db.flush()
         admin.tenant_id = org.id
@@ -77,7 +77,20 @@ async def test_browser(sessions, tmp_path):  # noqa:F811
             ),
             dict(t=org.id, f=finance.id, a=admin.id),
         )
-        db.add(Job(title="Backend", tenant_id=org.id, created_by=admin.id, skills_required=[]))
+        db.add(
+            Job(
+                title="توسعه‌دهندهٔ بک‌اند",
+                tenant_id=org.id,
+                created_by=admin.id,
+                department="تیم محصول",
+                description=(
+                    "در تیم محصول، مسئول طراحی و توسعهٔ سرویس‌های استخدام خواهید بود. "
+                    "در کنار تیم طراحی و داده، روی بهبود تجربهٔ کارجویان و پایداری سرویس‌ها کار می‌کنید.\n\n"
+                    "تجربهٔ ساخت API، نوشتن آزمون و بهینه‌سازی پرس‌وجوهای پایگاه داده برای این نقش مهم است."
+                ),
+                skills_required=["Python", "PostgreSQL", "FastAPI", "Redis"],
+            )
+        )
     cv = tmp_path / "synthetic.pdf"
     with fitz.open() as pdf:
         getattr(pdf, "new_page")().insert_text((50, 50), "Synthetic candidate")
@@ -104,26 +117,45 @@ async def test_browser(sessions, tmp_path):  # noqa:F811
     frontend = Path("frontend").resolve()
     processes = []
     mail_url = ""
+    container = None
     try:
         if os.getenv("REF_MAILPIT"):
             http_port = port()
             mail_url = f"http://127.0.0.1:{http_port}/api/v1"
             env["SMTP_PORT"] = str(port())
-            processes.append(
-                subprocess.Popen(
+            if os.environ["REF_MAILPIT"] == "docker":
+                container = subprocess.check_output(
                     [
-                        os.environ["REF_MAILPIT"],
-                        "--listen",
-                        f"127.0.0.1:{http_port}",
-                        "--smtp",
-                        "127.0.0.1:" + env["SMTP_PORT"],
+                        "docker",
+                        "run",
+                        "--rm",
+                        "-d",
+                        "-p",
+                        f"127.0.0.1:{http_port}:8025",
+                        "-p",
+                        "127.0.0.1:" + env["SMTP_PORT"] + ":1025",
+                        "axllent/mailpit:v1.31.6",
+                        "--smtp-disable-rdns",
                     ],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
+                    text=True,
+                ).strip()
+            else:
+                processes.append(
+                    subprocess.Popen(
+                        [
+                            os.environ["REF_MAILPIT"],
+                            "--listen",
+                            f"127.0.0.1:{http_port}",
+                            "--smtp",
+                            "127.0.0.1:" + env["SMTP_PORT"],
+                        ],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
                 )
-            )
         for command in (
             [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(api)],
+            [sys.executable, "-m", "app.worker", "notifications"],
             [sys.executable, "-m", "app.worker", "notifications"],
         ):
             processes.append(subprocess.Popen(command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
@@ -159,20 +191,23 @@ async def test_browser(sessions, tmp_path):  # noqa:F811
         try:
             browser.stdin.write((password + "\n").encode())
             used = set()
-            while line := await asyncio.wait_for(browser.stdout.readline(), 50):
+            while line := await asyncio.wait_for(browser.stdout.readline(), 120):
                 if line.strip() == b"ticket":
                     if os.getenv("REF_MAILPIT"):
                         async with httpx.AsyncClient(trust_env=False) as mail:
                             async with asyncio.timeout(35):
                                 while True:
                                     messages = (await mail.get(mail_url + "/messages")).json()["messages"]
-                                    if messages and messages[0]["ID"] not in used:
+                                    mid = next((m["ID"] for m in messages if m["ID"] not in used), None)
+                                    if not mid:
+                                        await asyncio.sleep(0.2)
+                                        continue
+                                    used.add(mid)
+                                    body = (await mail.get(mail_url + "/message/" + mid)).json()["Text"]
+                                    match = re.search(r"#ref-invite=([a-f0-9.]+)", body)
+                                    if match:
+                                        ticket = match.group(1)
                                         break
-                                    await asyncio.sleep(0.2)
-                                mid = messages[0]["ID"]
-                                used.add(mid)
-                                body = (await mail.get(mail_url + "/message/" + mid)).json()["Text"]
-                                ticket = re.findall(r"#ref-invite=([a-f0-9.]+)", body)[0]
                     else:
                         ticket = await asyncio.to_thread(tickets.get, True, 35)
                     browser.stdin.write((ticket + "\n").encode())
@@ -183,7 +218,7 @@ async def test_browser(sessions, tmp_path):  # noqa:F811
             if browser.returncode is None:
                 browser.kill()
                 await browser.wait()
-        async with asyncio.timeout(90):
+        async with asyncio.timeout(180):
             while True:
                 async with sessions.begin() as check:
                     if await check.scalar(text("SELECT count(*) FROM referral_outbox WHERE outcome='sent'")) == 14:
@@ -199,6 +234,7 @@ async def test_browser(sessions, tmp_path):  # noqa:F811
             assert await db.scalar(text("SELECT count(*) FROM applications")) == 2
             assert await db.scalar(text("SELECT count(*) FROM referrals")) == 2
             assert await db.scalar(text("SELECT count(*) FROM referral_payments")) == 1
+            assert await db.scalar(text("SELECT count(*) FROM referral_actions WHERE action='reconciled'")) == 1
             assert (
                 await db.scalar(
                     text(
@@ -228,11 +264,13 @@ async def test_browser(sessions, tmp_path):  # noqa:F811
             assert await db.scalar(text("SELECT count(*) FROM referral_rewards WHERE state='paid'")) == 1
             assert (
                 await db.scalar(
-                    text("SELECT count(*) FROM referral_links WHERE clicks=1 AND registrations=1 AND applications=1")
+                    text("SELECT count(*) FROM referral_links WHERE clicks=3 AND registrations=1 AND applications=1")
                 )
                 == 1
             )
     finally:
+        if container:
+            subprocess.run(["docker", "stop", container], check=True, stdout=subprocess.DEVNULL)
         for p in processes:
             p.terminate()
             p.wait(timeout=12)

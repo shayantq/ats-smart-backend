@@ -1,3 +1,4 @@
+import { RefreshCcw } from "lucide-react";
 /**
  * تب «داشبورد تحلیلی» — بخش پنل ادمین/HR (Task «پیاده‌سازی داشبوردهای
  * تحلیلی پنج‌گانه»، دو مورد اول: قیف استخدام + روند ثبت درخواست‌ها؛ بقیه‌ی
@@ -34,18 +35,18 @@ function RefreshButton({ onClick, isFetching }: { onClick: () => void; isFetchin
     <button
       onClick={onClick}
       disabled={isFetching}
-      className="shrink-0 rounded-md border border-slate-500 dark:border-slate-500 px-3 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 transition-colors hover:bg-slate-50 dark:hover:bg-slate-900 disabled:cursor-not-allowed disabled:opacity-50"
+      className="chart-refresh shrink-0 rounded-md border border-slate-500 dark:border-slate-500 px-3 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 transition-colors hover:bg-slate-50 dark:hover:bg-slate-900 disabled:cursor-not-allowed disabled:opacity-50"
     >
+      <RefreshCcw size={14} aria-hidden />
       {isFetching ? "در حال به‌روزرسانی..." : "به‌روزرسانی"}
     </button>
   );
 }
 
 export default function AnalyticsDashboard({ jobId }: AnalyticsDashboardProps) {
-  const [scopeToJob, setScopeToJob] = useState(false);
   const [trendDays, setTrendDays] = useState<number>(30);
 
-  const scopedJobId = scopeToJob && jobId ? jobId : undefined;
+  const scopedJobId = jobId || undefined;
   const viewer = useAppSelector(state => state.auth.user);
   const allowed = viewer?.role === "Admin" || viewer?.role === "HR_Manager";
 
@@ -63,23 +64,11 @@ export default function AnalyticsDashboard({ jobId }: AnalyticsDashboardProps) {
 
   if (!allowed) return <p role="alert">گزارش برای مدیران منابع انسانی و مدیران سازمان است.</p>;
   return (
-    <div className="flex flex-col gap-6">
-      {jobId && (
-        <label className="flex w-fit items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
-          <input
-            type="checkbox"
-            checked={scopeToJob}
-            onChange={(event) => setScopeToJob(event.target.checked)}
-            className="h-3.5 w-3.5 rounded border-slate-500 dark:border-slate-500"
-          />
-          فقط برای آگهی انتخاب‌شده در بالای صفحه
-        </label>
-      )}
-
+    <div className="reports">
       <SourceReport jobId={scopedJobId} />
       <h2 className="text-heading">روند کلی و مراحل استخدام</h2>
       <p className="text-sm text-muted">این دو نمودار از فیلتر آگهی و بازه مستقل خود استفاده می‌کنند.</p>
-      <div className="grid min-w-0 grid-cols-1 gap-x-10 gap-y-6 xl:grid-cols-2">
+      <div className="report-charts">
         <section className="editorial-panel">
           <div className="mb-3 flex items-start justify-between gap-2">
             <div>

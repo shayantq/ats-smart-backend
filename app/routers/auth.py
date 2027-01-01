@@ -175,7 +175,7 @@ async def register_user(
         db.add(new_user)
         if payload.referral_code:
             await db.flush()
-            await registration(db, new_user, payload.referral_code)
+            await registration(db, new_user, payload.referral_code, payload.referral_job_id, payload.referral_tenant_id)
         await db.commit()
     await db.refresh(new_user)
 

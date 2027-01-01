@@ -89,7 +89,8 @@ async def active_job(db, t, j):
 async def live_link(db, code):
     link = await one(
         db,
-        """SELECT l.id,l.tenant_id,l.employee_id,l.job_id,j.title,c.name
+        """SELECT l.id,l.tenant_id,l.employee_id,l.job_id,j.title,c.name,l.expires_at,
+        j.description,j.department,j.skills_required
       FROM referral_links l JOIN jobs j ON j.id=l.job_id AND j.tenant_id=l.tenant_id
       JOIN companies c ON c.id=l.tenant_id JOIN users u ON u.id=l.employee_id AND u.tenant_id=l.tenant_id
       JOIN referral_grants g ON g.user_id=u.id AND g.tenant_id=l.tenant_id
@@ -114,27 +115,33 @@ def signature(row):
     )
 
 
-async def issue(db, t, u, kind, email, job=None, link=None, resume=None):
+async def issue(db, t, u, kind, email, job=None, link=None, resume=None, details=None):
     email = str(email).strip().lower()
     address = blind_index_token(f"referral-address:{t}:{email}")
     args = dict(t=t, u=u, k=kind, j=job, l=link, a=address)
     await db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key,0))"), {"key": f"referral:{t}:{address}"})
     await db.execute(
         text(
-            """UPDATE referral_requests SET state='expired',resume=NULL,email=NULL,address=NULL
+            """UPDATE referral_requests SET state='expired',resume=NULL,direct_details=NULL,email=NULL,address=NULL
        WHERE tenant_id=:t AND address=:a AND state='pending' AND expires_at<=now()"""
         ),
         args,
     )
     old = await one(
         db,
-        """SELECT id,actor,kind,link_id,resume FROM referral_requests WHERE tenant_id=:t AND address=:a
+        """SELECT id,actor,kind,link_id,resume,direct_details FROM referral_requests WHERE tenant_id=:t AND address=:a
        AND state='pending' AND job_id IS NOT DISTINCT FROM CAST(:j AS uuid)
        AND (job_id IS NULL OR (actor=:u AND kind=:k)) LIMIT 1 FOR UPDATE""",
         **args,
     )
     if old:
         require(old.actor == u and old.kind == kind and old.link_id == link, CONFLICT, 409)
+        if details is not None:
+            require(
+                old.direct_details and decrypt_text(old.direct_details) == details,
+                "اطلاعات دعوت قبلی متفاوت است. ابتدا سوابق معرفی را بررسی کنید.",
+                409,
+            )
         if resume is not None:
             require(
                 old.resume and decrypt_text(old.resume) == decrypt_text(resume),
@@ -152,10 +159,11 @@ async def issue(db, t, u, kind, email, job=None, link=None, resume=None):
     require(count < 5, "تعداد دعوت‌ها بیش از حد مجاز است.", 429)
     rid = await db.scalar(
         text(
-            """INSERT INTO referral_requests(tenant_id,actor,kind,job_id,link_id,address,email,resume,created_at)
-        VALUES(:t,:u,:k,:j,:l,:a,:email,:resume,clock_timestamp()) RETURNING id"""
+            """INSERT INTO referral_requests(tenant_id,actor,kind,job_id,link_id,address,email,resume,
+        direct_details,created_at)
+        VALUES(:t,:u,:k,:j,:l,:a,:email,:resume,:details,clock_timestamp()) RETURNING id"""
         ),
-        dict(args, email=encrypt_text(email), resume=resume),
+        dict(args, email=encrypt_text(email), resume=resume, details=encrypt_text(details) if details else None),
     )
     audit(db, t, u, rid, "REQUEST_" + kind.upper())
     return rid

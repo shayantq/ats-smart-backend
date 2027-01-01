@@ -11,18 +11,28 @@ import { clearToken, getToken } from "./services/tokenStorage";
 import { useAppDispatch, useAppSelector } from "./store/hooks";
 import { clearUser, setUser } from "./store/slices/authSlice";
 import ThemeControl from "./components/ThemeControl";
-import {forgetReferral} from "./services/referralHint";
+import {chooseJob,forgetReferral,publicEntry} from "./services/referralHint";
+const PublicOpening = lazy(()=>import("./pages/PublicOpening"));
 
 const ReferralEntry = lazy(() => import("./pages/ReferralEntry"));
-const referral = location.hash.match(/^#(ref|ref-invite)=([A-Za-z0-9_.-]{1,180})$/);
+const referral = location.hash.match(/^#(ref-invite)=([A-Za-z0-9_.-]{1,180})$/);
 if (referral?.[1] === "ref-invite") history.replaceState(null,"",location.pathname);
 const inviteToken = window.location.hash.match(/^#job-invite=([a-f0-9]{32}(?:\.[a-f0-9]{32}){1,2})$/)?.[1];
 if (inviteToken) history.replaceState(null, "", location.pathname);
+const opening=referral||inviteToken?undefined:publicEntry(new URL(location.href));
 import { BrowserRouter } from "react-router-dom";
 
 
 
 function App() {
+  const [publicView,setPublicView]=useState(opening);
+  useEffect(()=>{
+    const navigate=()=>setPublicView(publicEntry(new URL(location.href)));
+    window.addEventListener("popstate",navigate);
+    const legacy=()=>{if(location.hash.startsWith("#ref="))navigate()};
+    window.addEventListener("hashchange",legacy);
+    return ()=>{window.removeEventListener("popstate",navigate);window.removeEventListener("hashchange",legacy)};
+  },[]);
   const dispatch = useAppDispatch();
   const queryClient = useQueryClient();
   const user = useAppSelector((state) => state.auth.user);
@@ -54,6 +64,7 @@ function App() {
   // حذف حساب کارجو (ProfileTab): خروج و پیام تأیید روی صفحه‌ی ورود
   useEffect(() => {
     const handleAccountDeleted = () => {
+      forgetReferral();
       clearToken();
       history.replaceState(null,"","/");
       setLoginNotice({ message: "حساب شما حذف شد و اطلاعات هویتی و فایل رزومه‌تان پاک شد.", email: "" });
@@ -75,7 +86,16 @@ function App() {
   }
 
   if (referral) return <Suspense fallback={<p role="status">در حال بررسی پیوند…</p>}>
-    <ReferralEntry value={referral[2]} invite={referral[1]==="ref-invite"}/>
+    <ReferralEntry value={referral[2]}/>
+  </Suspense>;
+
+  if(publicView)return <Suspense fallback={<p role="status">دریافت فرصت شغلی…</p>}>
+    <PublicOpening key={JSON.stringify(publicView)} entry={publicView} userRole={user?.role}
+      onContinue={(job,register)=>{
+        chooseJob(job);
+        history.pushState(null,"",user&&user.role!=="Candidate"?"/":"/portal/profile");
+        setAuthView(register?"register":"login");setPublicView(undefined);
+      }}/>
   </Suspense>;
 
   if (isRestoringSession) {

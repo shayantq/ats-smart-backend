@@ -10,6 +10,8 @@ import "./index.css";
 import "./workspace.css";
 import "./refinement.css";
 import "./final.css";
+import "./graphite.css";
+import "./workspace-layout.css";
 import { startThemeSync } from "./store/themeSync";
 const stopThemeSync = startThemeSync(store);
 if (import.meta.hot) import.meta.hot.dispose(stopThemeSync);

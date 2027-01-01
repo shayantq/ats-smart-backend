@@ -12,7 +12,6 @@
 
 @layer base {
   :root { --paper: 252 252 250; --ink: 32 41 54; --muted: 92 103 117; --rule: 220 225 230; --wash: 243 244 244; --surface: #ffffff; --chart-text: #475569; --chart-grid: #cbd5e1; --chart-line: #475569; --focus: #475569; }
-  :root.dark { --paper: 18 24 34; --ink: 226 232 240; --muted: 170 184 202; --rule: 65 80 100; --wash: 29 40 55; --surface: #1d2837; --chart-text: #b8c5d6; --chart-grid: #52647a; --chart-line: #b8c5d6; --focus: #cbd5e1; }
   html { background: rgb(var(--paper)); color: rgb(var(--ink)); }
   body { @apply bg-paper font-sans text-body text-ink; }
   *, *::before, *::after { box-sizing: border-box; }

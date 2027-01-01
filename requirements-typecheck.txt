@@ -1,0 +1,4 @@
+# محیط توسعه برای بررسی هم‌زمان بک‌اند و پردازشگرهای صوت و ویدیو با Pyright
+-r requirements-dev.txt
+-r requirements-audio.txt
+-r requirements-video.txt

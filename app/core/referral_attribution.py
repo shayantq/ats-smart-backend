@@ -34,7 +34,7 @@ def public_message(reason):
     return "معرفی قابل اعمال نبود. درخواست شغلی مستقل ثبت شد." if reason else ""
 
 
-async def registration(db, user, code):
+async def registration(db, user, code, job_id=None, tenant_id=None):
     """Registration is not proof of mailbox possession. Defer counting until signed consent."""
     if user.role != "Candidate" or not code or not CODE.fullmatch(code):
         return
@@ -42,6 +42,8 @@ async def registration(db, user, code):
         try:
             async with db.begin_nested():
                 link = await live_link(db, code)
+                if (job_id and link.job_id != job_id) or (tenant_id and link.tenant_id != tenant_id):
+                    return
                 rid = await issue(db, link.tenant_id, link.employee_id, "link", user.email, link.job_id, link.id)
                 await db.execute(
                     text(
@@ -55,8 +57,17 @@ async def registration(db, user, code):
 
 
 def fingerprint(user, job, data):
-    digest = hashlib.sha256(data).hexdigest()
+    return upload_key(user, job, hashlib.sha256(data).hexdigest())
+
+
+def upload_key(user, job, digest):
     return blind_index_token(f"resume:v1:{user}:{job}:{digest}")
+
+
+def public_outcome(reason):
+    if reason in ("verified", "verification_required"):
+        return reason
+    return "rejected" if reason else "independent"
 
 
 async def replay(db, args):

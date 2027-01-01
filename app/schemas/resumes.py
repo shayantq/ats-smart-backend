@@ -16,6 +16,7 @@ class ResumeUploadResponse(BaseModel):
     """
 
     application_id: uuid.UUID
+    referral_status: str = "independent"
     status: str
     message: str
 

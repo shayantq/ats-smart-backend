@@ -70,7 +70,11 @@ def send_email(
         attachment_part.add_header("Content-Disposition", f'attachment; filename="{filename}"')
         message.attach(attachment_part)
 
-    server = smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=15)
+    # Avoid slow reverse DNS during the local SMTP greeting, outside the socket timeout.
+    local = settings.ENVIRONMENT == "development" and settings.SMTP_HOST in {"localhost", "127.0.0.1", "::1"}
+    server = smtplib.SMTP(
+        settings.SMTP_HOST, settings.SMTP_PORT, timeout=15, local_hostname="localhost" if local else None
+    )
     try:
         if settings.SMTP_USE_TLS:
             server.starttls(context=ssl.create_default_context())

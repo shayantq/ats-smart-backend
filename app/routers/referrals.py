@@ -2,12 +2,13 @@
 
 import asyncio
 import base64
-from datetime import datetime, timezone
+import json
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
 from pydantic import BaseModel, EmailStr, Field, SecretStr
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,6 +19,7 @@ from app.core.deps import get_session_user
 from app.core.invitations import one
 from app.core.limiter import limiter
 from app.core.linkedin_parser import read_pdf
+from app.core.referral_tracking import Progress, RewardStage, personal_page, personal_summary
 from app.core.privacy import PRIVACY_NOTICE_VERSION
 from app.core.referrals import (
     CONFLICT,
@@ -55,6 +57,9 @@ class JobLink(BaseModel):
 
 class PublicCode(BaseModel):
     code: str = Field(pattern=r"^[a-zA-Z0-9_-]{22}$")
+    job_id: UUID | None = None
+    tenant_id: UUID | None = None
+    visit_id: UUID | None = None
 
 
 class Signup(PublicCode):
@@ -98,8 +103,34 @@ class Answer(Ticket):
     password: SecretStr | None = None
 
 
+@router.get("/personal/summary/")
+async def summary(db: DB, user: Actor):
+    async with transaction(db):
+        args = await staff(db, user, cap="employee")
+        audit(db, user.tenant_id, user.id, user.id, "reward_read")
+        return await personal_summary(db, args)
+
+
+@router.get("/personal/history/")
+async def tracking(
+    db: DB,
+    user: Actor,
+    q: Annotated[str, Query(max_length=100)] = "",
+    stage: Progress | None = None,
+    reward: RewardStage | None = None,
+    rewards_only: bool = False,
+    kind: Literal["direct", "link", "referral"] | None = None,
+    sort: Literal["newest", "oldest"] = "newest",
+    cursor: Annotated[str, Query(max_length=90)] = "",
+):
+    async with transaction(db):
+        args = await staff(db, user, cap="employee")
+        audit(db, user.tenant_id, user.id, user.id, "reward_read")
+        return await personal_page(db, args, q, stage, reward, rewards_only, kind, sort, cursor)
+
+
 @router.get("/me/")
-async def dashboard(db: DB, user: Actor, offset: int = 0):
+async def dashboard(db: DB, user: Actor, offset: int = 0, capabilities_only: bool = False):
     require(offset >= 0, "صفحه نامعتبر است.", 422)
     async with transaction(db):
         args = await staff(db, user)
@@ -109,6 +140,8 @@ async def dashboard(db: DB, user: Actor, offset: int = 0):
                 args,
             )
         )
+        if capabilities_only:
+            return dict(capabilities=caps)
         history = (
             await rows(
                 db,
@@ -177,7 +210,7 @@ async def jobs(db: DB, user: Actor):
             await staff(db, user, cap="employee")
         return await rows(
             db,
-            f"""SELECT j.id,j.title,j.required_seniority,p.amount,p.currency,p.probation_days
+            f"""SELECT j.id,j.title,j.department,j.required_seniority,p.amount,p.currency,p.probation_days
         FROM jobs j LEFT JOIN LATERAL ({POLICY}) p ON true
         WHERE j.tenant_id=:t AND j.status='Active' ORDER BY j.created_at DESC,j.id""",
             **args,
@@ -191,6 +224,8 @@ async def links(db: DB, user: Actor):
         return await rows(
             db,
             """SELECT l.id,l.code,l.job_id,j.title,l.clicks,l.registrations,l.applications,l.created_at,
+           CASE WHEN l.revoked_at IS NOT NULL THEN 'revoked' WHEN l.expires_at<=now() THEN 'expired'
+                WHEN j.status<>'Active' THEN 'closed' ELSE 'active' END AS status,
            l.revoked_at IS NULL AND (l.expires_at IS NULL OR l.expires_at>now()) AND j.status='Active' AS active
            FROM referral_links l JOIN jobs j ON j.id=l.job_id AND j.tenant_id=l.tenant_id
            WHERE l.tenant_id=:t AND l.employee_id=:u ORDER BY l.created_at DESC""",
@@ -244,7 +279,8 @@ async def revoke(link_id: UUID, db: DB, user: Actor):
         require(rid, INVALID, 404)
         await db.execute(
             text(
-                """UPDATE referral_requests SET state='revoked',resume=NULL,email=NULL,address=NULL
+                """UPDATE referral_requests SET state='revoked',resume=NULL,
+              direct_details=NULL,email=NULL,address=NULL
               WHERE tenant_id=:t AND actor=:u AND link_id=:id AND state='pending'"""
             ),
             dict(args, id=rid),
@@ -429,6 +465,7 @@ async def review(request: Request, body: Ticket, db: DB):
         row = await resolve(db, body.token)
         email, account = await account_for(db, row)
         return dict(
+            job_id=row.job_id,
             company=row.name,
             title=row.title,
             kind=row.kind,
@@ -448,7 +485,7 @@ async def answer(request: Request, body: Answer, db: DB):
             await db.execute(
                 text(
                     """UPDATE referral_requests SET state='declined',answered_at=clock_timestamp(),
-              email=NULL,address=NULL,resume=NULL WHERE tenant_id=:t AND id=:id"""
+              email=NULL,address=NULL,resume=NULL,direct_details=NULL WHERE tenant_id=:t AND id=:id"""
                 ),
                 args,
             )
@@ -508,11 +545,87 @@ async def answer(request: Request, body: Answer, db: DB):
         return {"accepted": True, "registered": not account or row.registration_account == uid}
 
 
+def public_job(row):
+    return dict(
+        title=row.title,
+        company=row.name,
+        job_id=row.job_id,
+        tenant_id=row.tenant_id,
+        description=row.description,
+        department=row.department,
+        skills=row.skills_required or [],
+    )
+
+
+@router.post("/public-job/")
+@limiter.limit("90/minute")
+async def public_opening(request: Request, body: JobLink, db: DB):
+    async with transaction(db):
+        job = await one(
+            db,
+            """SELECT j.id AS job_id,j.tenant_id,j.title,c.name,
+          j.description,j.department,j.skills_required FROM jobs j
+          JOIN companies c ON c.id=j.tenant_id WHERE j.id=:job AND j.status='Active'""",
+            job=body.job_id,
+        )
+        require(job, INVALID, 404)
+        return public_job(job)
+
+
+async def checked_link(db, body):
+    link = await live_link(db, body.code)
+    require(body.job_id is None or link.job_id == body.job_id, INVALID, 404)
+    require(body.tenant_id is None or link.tenant_id == body.tenant_id, INVALID, 404)
+    return link
+
+
+async def visit_expiry(db, link, visit_id):
+    expiry = await db.scalar(
+        text(
+            """SELECT least(valid_until,:expiry) FROM referral_visits
+        WHERE tenant_id=:t AND link_id=:l AND visit_id=:v AND valid_until>clock_timestamp()"""
+        ),
+        dict(t=link.tenant_id, l=link.id, v=visit_id, expiry=link.expires_at),
+    )
+    require(expiry, INVALID, 404)
+    return expiry
+
+
+@router.post("/context/")
+@limiter.limit("90/minute")
+async def revalidate(request: Request, body: PublicCode, db: DB):
+    async with transaction(db):
+        link = await checked_link(db, body)
+        until = await visit_expiry(db, link, body.visit_id) if body.visit_id else link.expires_at
+        return dict(**public_job(link), valid_until=until)
+
+
 @router.post("/visit/")
 @limiter.limit("60/minute")
 async def visit(request: Request, body: PublicCode, db: DB):
     async with transaction(db):
-        link = await live_link(db, body.code)
+        link = await checked_link(db, body)
+        until = link.expires_at
+        if body.visit_id:
+            created = await db.scalar(
+                text(
+                    """INSERT INTO referral_visits
+              (tenant_id,job_id,employee_id,link_id,visit_id,valid_until)
+              VALUES(:t,:j,:e,:l,:v,least(clock_timestamp()+interval '72 hours',:expiry))
+              ON CONFLICT DO NOTHING RETURNING valid_until"""
+                ),
+                dict(
+                    t=link.tenant_id,
+                    j=link.job_id,
+                    e=link.employee_id,
+                    l=link.id,
+                    v=body.visit_id,
+                    expiry=link.expires_at,
+                ),
+            )
+            if not created:
+                return dict(**public_job(link), valid_until=await visit_expiry(db, link, body.visit_id))
+            until = created
         require(
             await db.scalar(
                 text(
@@ -524,14 +637,16 @@ async def visit(request: Request, body: PublicCode, db: DB):
             INVALID,
             404,
         )
-        return dict(title=link.title, company=link.name, job_id=link.job_id)
+        return dict(**public_job(link), valid_until=until)
 
 
 @router.post("/signup/", status_code=202)
 @limiter.limit("6/minute")
 async def signup(request: Request, body: Signup, db: DB):
     async with transaction(db):
-        link = await live_link(db, body.code)
+        link = await checked_link(db, body)
+        if body.visit_id:
+            await visit_expiry(db, link, body.visit_id)
         await issue(db, link.tenant_id, link.employee_id, "link", body.email, link.job_id, link.id)
         return {"queued": True}
 
@@ -546,6 +661,8 @@ async def submit(
     email: EmailStr = Form(...),
     permission: bool = Form(...),
     resume: UploadFile | None = File(None),
+    candidate_name: str = Form("", max_length=120),
+    note: str = Form("", max_length=1000),
 ):
     require(permission, "اجازهٔ کارجو برای ارسال اطلاعات الزامی است.", 422)
     async with transaction(db):
@@ -570,32 +687,87 @@ async def submit(
     async with transaction(db):
         await staff(db, user, cap="employee")
         await active_job(db, user.tenant_id, job_id)
-        return {"id": await issue(db, user.tenant_id, user.id, "direct", email, job_id, resume=blob)}
+        fields = {"candidate_name": candidate_name.strip(), "note": note.strip()}
+        details = json.dumps(fields, ensure_ascii=False) if any(fields.values()) else None
+        return {"id": await issue(db, user.tenant_id, user.id, "direct", email, job_id, resume=blob, details=details)}
 
 
 @router.get("/management/")
-async def management(db: DB, user: Actor, offset: int = 0):
-    require(offset >= 0, "صفحه نامعتبر است.", 422)
+async def management(
+    db: DB,
+    user: Actor,
+    offset: int = 0,
+    search: Annotated[str, Query(max_length=120)] = "",
+    job: UUID | None = None,
+    stage: Annotated[str, Query(max_length=24)] = "",
+    reward: Literal["pending", "eligible", "approved", "paid", "cancelled", "none", ""] = "",
+    start: date | None = None,
+    end: date | None = None,
+    sort: Literal["recent", "first", "employee", "job"] = "recent",
+):
+    require(0 <= offset <= 2147483647, "صفحه نامعتبر است.", 422)
+    require(not start or not end or start <= end, "بازهٔ تاریخ نامعتبر است.", 422)
+    order = {"recent": "created_at DESC", "first": "created_at", "employee": "employee", "job": "title"}[sort]
     async with transaction(db):
         args = await staff(db, user, MANAGERS)
         data = await rows(
             db,
-            """SELECT x.id,x.kind,x.state,x.delivery,x.created_at,u.email AS employee,j.title,
-            x.has_resume,x.contact FROM (
-              SELECT r.id,r.tenant_id,r.actor,r.job_id,r.kind,r.state,r.delivery,r.created_at,
-              (r.resume IS NOT NULL AND a.id IS NOT NULL) AS has_resume,a.email AS contact
-              FROM referral_requests r LEFT JOIN users a ON a.id=r.account AND a.role='Candidate'
+            f"""WITH filtered AS (
+              SELECT x.*,u.email AS employee,j.title,w.id AS wid,w.state AS reward,w.amount::text AS amount,w.currency
+              FROM (
+              SELECT id,tenant_id,actor,job_id,kind,state,delivery,created_at FROM referral_requests
+              WHERE tenant_id=:t AND kind='direct'
+              UNION ALL SELECT id,tenant_id,employee_id,job_id,'referral',state,NULL,created_at
+              FROM referrals WHERE tenant_id=:t) x JOIN jobs j ON j.id=x.job_id AND j.tenant_id=x.tenant_id
+              JOIN users u ON u.id=x.actor AND u.tenant_id=x.tenant_id
+              LEFT JOIN referral_rewards w ON x.kind='referral' AND w.tenant_id=:t AND w.referral_id=x.id
+              WHERE (CAST(:job AS uuid) IS NULL OR x.job_id=:job)
+              AND (:stage='' OR x.state=:stage)
+              AND (:reward='' OR coalesce(w.state,'none')=:reward)
+              AND (CAST(:start AS date) IS NULL OR x.created_at>=CAST(:start AS date)::timestamp AT TIME ZONE 'UTC')
+              AND (CAST(:end AS date) IS NULL OR x.created_at<(CAST(:end AS date)+1)::timestamp AT TIME ZONE 'UTC')
+              AND (:q='' OR strpos(lower(u.email),lower(:q))>0 OR strpos(lower(j.title),lower(:q))>0
+                   OR starts_with(x.id::text,lower(:q)))
+            ), summary AS (
+              SELECT count(*) AS total,count(*) FILTER(WHERE kind='direct') AS direct,
+              count(*) FILTER(WHERE state='hired') AS hires,count(wid) AS rewarded FROM filtered
+            ), page AS (SELECT * FROM filtered ORDER BY {order},id LIMIT 51 OFFSET :off)
+            SELECT x.id,x.kind,x.state,x.delivery,x.created_at,x.employee,x.title,x.reward,x.amount,x.currency,
+              (r.resume IS NOT NULL AND a.id IS NOT NULL) AS has_resume,a.email AS contact,
+              CASE WHEN a.id IS NOT NULL THEN r.direct_details END AS details,
+              (SELECT jsonb_agg(jsonb_build_object('state',m.stage,'at',h.changed_at) ORDER BY m.seq)
+               FROM referral_milestones m JOIN status_history h ON h.id=m.history_id AND h.tenant_id=m.tenant_id
+               WHERE x.kind='referral' AND m.tenant_id=:t AND m.referral_id=x.id) AS progress,
+              (SELECT jsonb_agg(jsonb_build_object('state',h.state,'at',h.created_at) ORDER BY h.created_at)
+               FROM referral_reward_history h WHERE h.tenant_id=:t AND h.reward_id=x.wid) AS financial,
+              to_jsonb(summary) AS stats
+            FROM summary LEFT JOIN page x ON true
+            LEFT JOIN referral_requests r ON x.kind='direct' AND r.id=x.id AND r.tenant_id=:t
+            LEFT JOIN users a ON a.id=r.account AND a.role='Candidate'
               AND a.is_active AND a.anonymized_at IS NULL AND a.data_consent_at IS NOT NULL
               AND r.state='accepted' AND r.answered_at>now()-interval '30 days'
-              WHERE r.tenant_id=:t AND r.kind='direct'
-              UNION ALL SELECT id,tenant_id,employee_id,job_id,'referral',state,NULL,created_at,false,NULL
-              FROM referrals WHERE tenant_id=:t) x JOIN jobs j ON j.id=x.job_id AND j.tenant_id=x.tenant_id
-              JOIN users u ON u.id=x.actor AND u.tenant_id=x.tenant_id ORDER BY x.created_at DESC,x.id
-              LIMIT 51 OFFSET :off""",
+            ORDER BY x.{order},x.id""",
             **args,
             off=offset,
+            job=job,
+            stage=stage,
+            reward=reward,
+            start=start,
+            end=end,
+            q=search.strip(),
         )
-        return {"items": data[:50], "more": len(data) > 50}
+        items = []
+        for record in data[:50]:
+            if record["id"] is None:
+                break
+            item = dict(record)
+            item.pop("stats")
+            details = decrypt_text(item.pop("details"))
+            if details is not None:
+                fields = json.loads(details)
+                item.update(candidate_name=fields["candidate_name"], note=fields["note"])
+            items.append(item)
+        return {"items": items, "more": len(data) > 50, "stats": data[0]["stats"]}
 
 
 @router.get("/management/{rid}/resume/")
@@ -690,7 +862,8 @@ async def grant(body: Grant, db: DB, user: Actor):
                 )
                 await db.execute(
                     text(
-                        """UPDATE referral_requests SET state='revoked',resume=NULL,email=NULL,address=NULL
+                        """UPDATE referral_requests SET state='revoked',resume=NULL,
+              direct_details=NULL,email=NULL,address=NULL
                      WHERE tenant_id=:t AND actor=:target AND job_id IS NOT NULL AND state='pending'"""
                     ),
                     args,
@@ -701,10 +874,11 @@ async def grant(body: Grant, db: DB, user: Actor):
 @router.delete("/requests/{rid}/")
 async def cancel(rid: UUID, db: DB, user: Actor):
     async with transaction(db):
-        args = await staff(db, user)
+        args = await staff(db, user, cap=None if user.role in MANAGERS else "employee")
         rid = await db.scalar(
             text(
-                """UPDATE referral_requests SET state='revoked',resume=NULL,email=NULL,address=NULL
+                """UPDATE referral_requests SET state='revoked',resume=NULL,
+              direct_details=NULL,email=NULL,address=NULL
           WHERE tenant_id=:t AND id=:id AND state='pending' AND
           (actor=:u OR :admin OR (:hr AND job_id IS NOT NULL)) RETURNING id"""
             ),

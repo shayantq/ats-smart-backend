@@ -16,8 +16,8 @@ export function startThemeSync(store: ThemeStore) {
     const effective = resolveTheme(state.preference, state.systemDark);
     document.documentElement.classList.toggle("dark", effective === "dark");
     document.documentElement.style.colorScheme = effective;
-    document.documentElement.style.backgroundColor = effective === "dark" ? "#121822" : "#fcfcfa";
-    document.documentElement.style.color = effective === "dark" ? "#e2e8f0" : "#202936";
+    document.documentElement.style.backgroundColor = effective === "dark" ? "rgb(var(--paper))" : "#fcfcfa";
+    document.documentElement.style.color = effective === "dark" ? "rgb(var(--ink))" : "#202936";
     document.documentElement.dataset.themePreference = state.preference;
     if (preference !== state.preference) {
       preference = state.preference;

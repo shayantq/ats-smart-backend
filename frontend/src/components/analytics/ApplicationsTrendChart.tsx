@@ -1,3 +1,4 @@
+import { LineChartIcon as EmptyIcon } from "lucide-react";
 /**
  * کامپوننت نمودار خطی روند ثبت درخواست‌ها — مصرف‌کننده‌ی
  * GET /api/v1/analytics/applications-trend.
@@ -45,7 +46,8 @@ export default function ApplicationsTrendChart({ series }: ApplicationsTrendChar
 
   if (isEmpty) {
     return (
-      <p className="rounded-lg border border-dashed border-slate-500 dark:border-slate-500 p-6 text-center text-sm text-slate-600 dark:text-slate-300">
+      <p className="chart-empty" role="status">
+        <EmptyIcon size={36} aria-hidden />
         در این بازه‌ی زمانی هیچ درخواستی ثبت نشده است.
       </p>
     );

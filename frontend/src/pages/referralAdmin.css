@@ -1,0 +1,247 @@
+.ra-stack,
+.ra-detail,
+.ra-dialog[open] {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.ra-panel,
+.ra-dialog,
+.ra-summary,
+.ra-totals button {
+  background: var(--surface);
+  border: 1px solid rgb(var(--rule));
+  border-radius: 14px;
+}
+.ra-summary,
+.ra-filters,
+.ra-totals {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+.ra-summary {
+  padding: 20px;
+}
+.ra-summary div + div {
+  border-inline-start: 1px solid rgb(var(--rule));
+  padding-inline-start: 16px;
+}
+.ra-summary dt,
+.ra-line small,
+.ra-heading,
+.ra-filters label {
+  color: rgb(var(--muted));
+  font-size: 13px;
+}
+.ra-summary dd {
+  font-size: 26px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.ra-line {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr 1.4fr 20px;
+  gap: 12px;
+  align-items: center;
+  padding: 14px 18px;
+  font-size: 14px;
+}
+.ra-line small {
+  display: block;
+  margin-top: 4px;
+}
+.ra-record {
+  border-top: 1px solid rgb(var(--rule));
+}
+.ra-record summary {
+  cursor: pointer;
+}
+.ra-record summary:after {
+  content: "⌄";
+  font-size: 20px;
+}
+.ra-record[open] summary:after {
+  transform: rotate(180deg);
+}
+.ra-record[open] summary,
+.ra-record summary:hover,
+.ra-note,
+.ra-board thead {
+  background: rgb(var(--wash));
+}
+.ra-record,
+.ra-dialog,
+.ra-board,
+.ra-totals button {
+  overflow-wrap: anywhere;
+}
+.ra-detail {
+  padding: 18px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  font-size: 14px;
+}
+.ra-detail li {
+  border-inline-start: 2px solid var(--accent, #167263);
+  padding: 6px 12px;
+}
+.ra-detail h3 {
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+.ra-filters label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.ra-filters .candidate-field {
+  min-width: 0;
+  width: 100%;
+  color: rgb(var(--ink));
+  font-size: 14px;
+}
+.ra-dialog {
+  margin: auto;
+  padding: 24px;
+  width: min(440px, 94vw);
+  color: inherit;
+}
+.ra-dialog::backdrop {
+  background: rgb(10 18 25/0.55);
+}
+.ra-note,
+.ra-totals button {
+  padding: 12px;
+  text-align: start;
+  font-size: 14px;
+  border-radius: 10px;
+}
+.ra-totals button[aria-pressed="true"] {
+  outline: 2px solid var(--accent, #167263);
+}
+.ra-board td {
+  padding: 14px 10px;
+}
+.ra-board meter {
+  display: block;
+  width: 80px;
+  max-width: 100%;
+}
+@media (max-width: 1000px) {
+  .ra-filters,
+  .ra-totals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 760px) {
+  .ra-summary,
+  .ra-line,
+  .ra-board tr {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ra-heading,
+  .ra-board thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .ra-record summary {
+    position: relative;
+    padding-inline-end: 32px;
+  }
+  .ra-record summary:after {
+    position: absolute;
+    inset-inline-end: 10px;
+    top: 8px;
+  }
+  .ra-summary div:nth-child(3) {
+    border: 0;
+    padding: 0;
+  }
+  .ra-board,
+  .ra-board tbody {
+    display: block;
+  }
+  .ra-board tr {
+    display: grid;
+    padding-block: 8px;
+  }
+  .ra-board td {
+    padding: 6px;
+  }
+  .ra-board td:before {
+    display: block;
+    color: rgb(var(--muted));
+    font-size: 12px;
+    content: attr(data-label);
+  }
+  .ra-board td:nth-child(2) {
+    grid-column: span 2;
+    grid-row: 1;
+    font-weight: bold;
+  }
+}
+@media (max-width: 530px) {
+  .ra-filters,
+  .ra-totals {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ra-filters .candidate-field {
+    font-size: 16px;
+  }
+}
+
+.ref-workspace .ra-toggle {
+  display: none;
+}
+@media (max-width: 760px) {
+  .ref-workspace .ra-toggle {
+    display: inline-flex;
+  }
+  .ra-filters.ra-compact {
+    display: none;
+  }
+}
+.ra-board meter::-webkit-meter-optimum-value {
+  background: var(--accent, #167263);
+}
+.ra-board meter::-webkit-meter-bar {
+  background: rgb(var(--rule));
+}
+.ra-totals button:hover {
+  border-color: var(--control, #657481);
+}
+.ra-detail li {
+  margin-block: 4px;
+}
+.ra-dialog:focus-visible,
+.ra-record summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.ref-workspace .ref-nav[hidden]{display:none}
+.ra-compare,.ra-finance{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.ra-compare{margin-block:12px}
+.ra-compare .ra-note p:first-of-type,.ra-finance>div:first-child strong{font-size:1.2rem;font-weight:800;font-variant-numeric:tabular-nums}
+.ra-finance>div:first-child{grid-column:1/-1;border-bottom:1px solid rgb(var(--rule));padding-block-end:12px}
+.ra-finance>div:last-child{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px;align-items:start}
+.ra-finance summary{cursor:pointer;min-height:36px;padding:6px 0}
+.ra-finance .ra-trace p{border-inline-start:2px solid var(--accent,#167263);padding:4px 12px;font-size:14px}
+.ra-facts{display:grid;gap:8px;font-size:14px;min-width:0;overflow-wrap:anywhere}
+.ra-finance>*,.ra-finance>div:last-child>details{margin-top:0!important}
+.ra-board td:first-child{font-weight:800;font-size:18px}
+.ref-workspace .opp-share input{width:100%;padding:12px;border:1px solid var(--control,#657481);border-radius:8px;color:inherit;background:var(--surface)}
+.ref-workspace .opp-share a{min-height:44px;display:inline-flex;align-items:center}
+.ref-workspace .pr-detail li{padding-block-end:6px;gap:4px}
+.ref-workspace .pr-currency strong[data-tone=paid]{color:var(--accent,#146859);font-size:18px}
+@media(max-width:760px){
+.ref-workspace .pr-filters.ra-compact{display:none}
+.ref-workspace .ref-nav:not([hidden]){flex-wrap:nowrap;overflow-x:auto;max-width:100%;scrollbar-width:thin;padding-block:4px}
+.ref-workspace .ref-nav button{flex:none;white-space:nowrap}
+.ra-finance,.ra-compare{grid-template-columns:minmax(0,1fr);gap:10px}
+.ra-finance summary{min-height:44px}
+}

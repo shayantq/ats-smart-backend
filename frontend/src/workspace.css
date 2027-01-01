@@ -42,21 +42,6 @@
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
-:root.dark {
-  --paper: 16 23 30;
-  --ink: 237 243 245;
-  --muted: 183 199 208;
-  --wash: 31 46 57;
-  --rule: 54 74 87;
-  --surface: #18232d;
-  --accent: #70e0cf;
-  --on-accent: #10292a;
-  --tint: #173c3e;
-  --focus: #91beff;
-  --control: #8194a1;
-  --warn: #ffd28b;
-  --warm: #493821;
-}
 body {
   background: rgb(var(--paper));
 }
@@ -213,17 +198,8 @@ button:disabled {
 .nav-toggle svg {
   width: 19px;
 }
-.mini .rail :is(h2, b, span:not(.wordmark span)) {
+.mini .rail a b {
   display: none;
-}
-.mini .rail section + section {
-  padding-top: 10px;
-  margin-top: 10px;
-  border-top: 1px solid rgb(var(--rule));
-}
-.mini .wordmark {
-  padding: 0;
-  justify-content: center;
 }
 .work-area {
   min-width: 0;

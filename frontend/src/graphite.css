@@ -1,0 +1,216 @@
+:root.dark {
+  color-scheme: dark;
+  --paper: 48 52 59;
+  --nav: #2b2f36;
+  --surface: #3a4048;
+  --elevated: #454c56;
+  --wash: 53 58 66;
+  --ink: 242 244 247;
+  --muted: 198 206 216;
+  --rule: 100 109 121;
+  --control: #929daa;
+  --input: #32373e;
+  --hover: #414851;
+  --active: #394f50;
+  --tint: #304b49;
+  --accent: #83d8c5;
+  --accent-hover: #98e4d2;
+  --accent-pressed: #71c8b4;
+  --on-accent: #24312f;
+  --focus: #abefdf;
+  --warm: #554536;
+  --warn: #ffda9d;
+  --error-bg: #563b40;
+  --error-text: #ffcdca;
+  --danger-solid: #8a4147;
+  --success-solid: #28654e;
+  --success-bg: #314c40;
+  --success-text: #a2e8be;
+  --info-bg: #394754;
+  --info-text: #c0dfff;
+  --chart-text: rgb(var(--muted));
+  --chart-line: var(--control);
+  --chart-grid: rgb(var(--rule));
+  --shadow: 0 1px 4px #17191d30;
+  --overlay: rgb(21 23 27 / 52%);
+}
+
+/* Keep legacy utility-based pages on the same surface scale as the shell. */
+.dark .dark\:bg-slate-950,
+.dark .dark\:bg-slate-900 {
+  background-color: rgb(var(--paper));
+}
+.dark .dark\:bg-slate-800,
+.dark .workspace table {
+  background-color: var(--surface);
+}
+.dark .dark\:bg-slate-700,
+.dark .ui-menu > div,
+.dark dialog[open]:not(.nav-sheet),
+.dark [role="listbox"] {
+  background-color: var(--elevated);
+}
+.dark dialog[open]::backdrop {
+  background-color: var(--overlay);
+}
+.dark .dark\:text-slate-100,
+.dark .dark\:text-slate-200 {
+  color: rgb(var(--ink));
+}
+.dark .dark\:text-slate-300 {
+  color: rgb(var(--muted));
+}
+.dark .dark\:border-slate-500 {
+  border-color: rgb(var(--rule));
+}
+.dark .dark\:bg-teal-950 {
+  background-color: var(--tint);
+}
+.dark :is(.dark\:text-teal-100, .dark\:text-teal-200, .dark\:text-teal-300) {
+  color: var(--accent);
+}
+
+.dark :is(.dark\:bg-amber-950) {
+  background-color: var(--warm);
+}
+.dark :is(.dark\:text-amber-100, .dark\:text-amber-200, .dark\:text-amber-300) {
+  color: var(--warn);
+}
+.dark :is(.dark\:bg-red-950, .dark\:bg-red-950\/40) {
+  background-color: var(--error-bg);
+}
+.dark :is(.dark\:text-red-200, .dark\:text-red-300) {
+  color: var(--error-text);
+}
+.dark :is(.dark\:bg-emerald-950, .dark\:bg-green-950) {
+  background-color: var(--success-bg);
+}
+.dark :is(.dark\:text-emerald-300, .dark\:text-green-300) {
+  color: var(--success-text);
+}
+.dark :is(.dark\:bg-blue-950, .dark\:bg-blue-950\/40) {
+  background-color: var(--info-bg);
+}
+.dark .dark\:text-blue-300 {
+  color: var(--info-text);
+}
+.dark .dark\:bg-red-700 {
+  background-color: var(--danger-solid);
+}
+.dark .dark\:bg-emerald-700 {
+  background-color: var(--success-solid);
+}
+
+.dark
+  :is(.workspace, .auth-page, dialog)
+  :is(
+    input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"]),
+    textarea,
+    select
+  ):not(.sr-only) {
+  color: rgb(var(--ink));
+  background-color: var(--input);
+  border-color: var(--control);
+}
+.dark :is(input, textarea)::placeholder {
+  color: rgb(var(--muted));
+  opacity: 1;
+}
+.dark .workspace select option {
+  background-color: var(--elevated);
+}
+.dark .workspace select:not([multiple]),
+.dark .auth-page select {
+  background-repeat: no-repeat;
+  background-size: 16px 16px;
+  background-position: left 9px center;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%23c6ced8' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+.dark .workspace .pipeline-stage {
+  background-color: rgb(var(--wash));
+}
+.dark .workspace .pipeline-stage[data-over="true"] {
+  background-color: var(--tint);
+}
+.dark
+  .workspace
+  :is(.job-picker, .finder, .border:has(> input.bg-transparent)) {
+  background-color: var(--input);
+  border-color: var(--control);
+}
+.dark
+  .workspace
+  :is(
+    .source-link,
+    .ui-button:not(.primary),
+    .opp-tools button:not([aria-pressed="true"]),
+    .board-tools button
+  ):not(.ref-nav button) {
+  border-color: var(--control);
+}
+.dark
+  :is(.workspace, .auth-page)
+  :is(
+    input,
+    textarea,
+    select,
+    .ui-button:not(.primary),
+    .source-link
+  ):enabled:is(:hover, :focus-visible) {
+  border-color: var(--accent);
+}
+.dark
+  :is(
+    .ui-button:not(.primary),
+    .source-link,
+    .ui-menu summary,
+    .nav-toggle,
+    .side-inner a:not([aria-current]),
+    .dark\:hover\:bg-slate-700,
+    .dark\:hover\:bg-slate-900,
+    .dark\:hover\:bg-slate-950
+  ):hover {
+  background-color: var(--hover);
+}
+.dark .side-inner a[aria-current],
+.dark .workspace .opp-tools button[aria-pressed="true"] {
+  color: var(--accent);
+  background-color: var(--tint);
+}
+.dark :is(.ui-button:not(.primary), .source-link, .side-inner a):active {
+  background-color: var(--active);
+}
+.dark .auth-page button[type="submit"],
+.dark .ui-button.primary,
+.dark .workspace button.bg-slate-800:not(:disabled),
+.dark .dark\:bg-slate-100,
+.dark .dark\:bg-teal-300 {
+  background-color: var(--accent);
+  color: var(--on-accent);
+}
+.dark
+  :is(
+    .auth-page button[type="submit"],
+    .ui-button.primary,
+    .dark\:bg-slate-100,
+    .workspace button.bg-slate-800,
+    .work-area .source-action:not(.ref-nav button)
+  ):not(:disabled):hover {
+  background-color: var(--accent-hover);
+  color: var(--on-accent);
+  filter: none;
+}
+.dark
+  :is(
+    .auth-page button[type="submit"],
+    .ui-button.primary,
+    .dark\:bg-slate-100,
+    .workspace button.bg-slate-800,
+    .work-area .source-action:not(.ref-nav button)
+  ):not(:disabled):active {
+  background-color: var(--accent-pressed);
+}
+.dark :is(button, a, select, textarea, input, summary):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}

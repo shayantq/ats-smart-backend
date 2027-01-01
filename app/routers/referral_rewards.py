@@ -1,5 +1,6 @@
 """Reward commands run under the existing referral authorization boundary."""
 
+from datetime import date
 from typing import Literal
 from uuid import UUID
 from fastapi import APIRouter, Depends, Query
@@ -16,6 +17,8 @@ FINANCE = {"paid", "disputed", "reconciled"}
 
 class Command(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    expected_state: Literal["pending", "eligible", "approved", "paid"] | None = None
+    expected_actions: int | None = Field(default=None, ge=0)
     operation_id: UUID
     status: Literal["confirm", "terminated", "approved", "paid", "cancelled", "disputed", "reconciled"]
     reason: str | None = Field(default=None, min_length=3, max_length=300)
@@ -56,6 +59,11 @@ async def change(db, user, referral_id, body):
             409,
         )
         return dict(state=w.state, replayed=True)
+    if body.expected_state is not None:
+        require(w.state == body.expected_state, CONFLICT, 409)
+    if body.expected_actions is not None:
+        count = await db.scalar(text("SELECT count(*) FROM referral_actions WHERE tenant_id=:t AND reward_id=:w"), args)
+        require(count == body.expected_actions, CONFLICT, 409)
     if action == "confirm":
         require(w.state == "pending" and w.ready, "دوره هنوز تمام نشده یا وضعیت تغییر کرده است.", 409)
     elif action == "approved":
@@ -138,18 +146,23 @@ async def rewards(
         args.update(manager=manager, finance=finance, all_rows=manager or finance, off=offset, state=state)
         items = await rows(
             db,
-            """SELECT w.referral_id,w.state,w.employee_id=:u AS own,w.currency,w.amount::text AS amount,
+            """SELECT w.referral_id,w.state,
+          CASE WHEN :all_rows THEN (SELECT count(*) FROM referral_actions a
+             WHERE a.tenant_id=:t AND a.reward_id=w.id) END AS action_count,
+          CASE WHEN :all_rows THEN u.email END AS employee,w.employee_id=:u AS own,w.currency,w.amount::text AS amount,
           w.hired_at,w.due_at,w.due_at<=clock_timestamp() AS ready,w.approved_by=:u AS approved_by_me,
           c.operation_id IS NOT NULL AS checking,CASE WHEN :finance THEN p.reference END AS reference,
           CASE WHEN :manager THEN f.application_id END AS application_id,
           CASE WHEN :all_rows THEN w.employee_id END AS employee_id,
           (SELECT jsonb_agg(jsonb_build_object('state',h.state,'at',h.created_at) ORDER BY h.created_at)
             FROM referral_reward_history h WHERE h.tenant_id=:t AND h.reward_id=w.id) AS history,
-          (SELECT jsonb_agg(jsonb_build_object('action',a.action,'at',a.created_at,'reason',a.reason,'actor',a.actor)
+          (SELECT jsonb_agg(jsonb_build_object('operation_id',a.operation_id,'action',a.action,
+           'at',a.created_at,'reason',a.reason,'actor',a.actor)
            ORDER BY a.created_at DESC,a.operation_id DESC) FROM referral_actions a
            WHERE a.tenant_id=:t AND a.reward_id=w.id AND
            (CASE WHEN a.action IN ('paid','disputed','reconciled') THEN :finance ELSE :manager END)) AS actions
           FROM referral_rewards w JOIN referrals f ON f.id=w.referral_id AND f.tenant_id=w.tenant_id
+          JOIN users u ON u.tenant_id=w.tenant_id AND u.id=w.employee_id
           LEFT JOIN referral_checks c ON c.tenant_id=w.tenant_id AND c.reward_id=w.id
           LEFT JOIN referral_payments p ON p.tenant_id=w.tenant_id AND p.reward_id=w.id
           WHERE w.tenant_id=:t AND (:all_rows OR w.employee_id=:u) AND (CAST(:state AS text) IS NULL OR w.state=:state)
@@ -168,7 +181,8 @@ async def rewards(
 
 
 @router.get("/leaderboard/")
-async def leaderboard(db: DB, user: Actor):
+async def leaderboard(db: DB, user: Actor, start: date | None = None, end: date | None = None):
+    require(not start or not end or start <= end, "بازهٔ تاریخ نامعتبر است.", 422)
     async with transaction(db):
         manager = user.role in MANAGERS
         args = await staff(db, user, cap=None if manager else "employee")
@@ -178,15 +192,21 @@ async def leaderboard(db: DB, user: Actor):
           SELECT f.employee_id,count(*) AS referrals,count(*) FILTER(WHERE f.state='hired') AS hires,
            count(*) FILTER(WHERE f.state='rejected') AS closed
           FROM referrals f JOIN referral_decisions d ON d.tenant_id=f.tenant_id AND d.referral_id=f.id
-          WHERE f.tenant_id=:t AND f.state<>'void' AND d.reason='verified' GROUP BY f.employee_id
+          WHERE f.tenant_id=:t AND f.state<>'void' AND d.reason='verified'
+          AND (CAST(:start AS date) IS NULL OR f.created_at>=CAST(:start AS date)::timestamp AT TIME ZONE 'UTC')
+          AND (CAST(:end AS date) IS NULL OR f.created_at<(CAST(:end AS date)+1)::timestamp AT TIME ZONE 'UTC')
+          GROUP BY f.employee_id
         ), ranked AS (SELECT *,dense_rank() OVER(ORDER BY hires DESC,referrals DESC) AS position,
           sum(referrals) OVER()::bigint AS volume,sum(hires) OVER()::bigint AS hired
           FROM scores)
         SELECT position,employee_id=:u AS own,CASE WHEN :manager THEN employee_id END AS employee_id,
-            referrals,hires,closed,volume,hired FROM ranked WHERE position<=10 OR employee_id=:u
+            CASE WHEN :manager THEN (SELECT email FROM users WHERE tenant_id=:t AND id=ranked.employee_id)
+            END AS employee,referrals,hires,closed,volume,hired FROM ranked WHERE position<=10 OR employee_id=:u
             ORDER BY position,employee_id""",
             **args,
             manager=manager,
+            start=start,
+            end=end,
         )
         audit(db, user.tenant_id, user.id, user.tenant_id, "leaderboard")
         return result

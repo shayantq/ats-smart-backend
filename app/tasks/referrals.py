@@ -32,13 +32,21 @@ async def dispatch_referrals(sessions=AsyncSessionLocal):
     async with sessions.begin() as db:
         await db.execute(
             text(
-                """UPDATE referral_requests SET state='expired',resume=NULL,email=NULL,address=NULL
+                """DELETE FROM referral_visits WHERE ctid IN (
+          SELECT ctid FROM referral_visits WHERE valid_until < now()-interval '1 day'
+          ORDER BY valid_until LIMIT 1000 FOR UPDATE SKIP LOCKED)"""
+            )
+        )
+        await db.execute(
+            text(
+                """UPDATE referral_requests SET state='expired',resume=NULL,direct_details=NULL,email=NULL,address=NULL
             WHERE state='pending' AND expires_at<=now()"""
             )
         )
         await db.execute(
             text(
-                """UPDATE referral_requests SET resume=NULL WHERE resume IS NOT NULL AND state='accepted'
+                """UPDATE referral_requests SET resume=NULL,direct_details=NULL
+            WHERE (resume IS NOT NULL OR direct_details IS NOT NULL) AND state='accepted'
             AND (answered_at<=now()-interval '30 days' OR EXISTS(SELECT FROM users WHERE id=account
               AND (NOT is_active OR anonymized_at IS NOT NULL OR data_consent_at IS NULL)))"""
             )
@@ -74,7 +82,8 @@ async def deliver(sessions, t, u, i):
         if not valid:
             await db.execute(
                 text(
-                    """UPDATE referral_requests SET state='revoked',resume=NULL,email=NULL,address=NULL
+                    """UPDATE referral_requests SET state='revoked',resume=NULL,
+              direct_details=NULL,email=NULL,address=NULL
                   WHERE tenant_id=:t AND id=:i"""
                 ),
                 args,
